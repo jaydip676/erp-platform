@@ -196,7 +196,8 @@ export async function postOpeningBulk(user: User, body: z.infer<typeof openingBu
 /** Opening vouchers with every line, newest first. */
 export async function listOpenings() {
   const rows = await prisma.voucher.findMany({
-    where: { voucherType: "OPENING" },
+    // Removed and replaced entries are not listed; the corrected entry is the one that counts.
+    where: { voucherType: "OPENING", status: { not: "VOID" } },
     orderBy: { id: "desc" },
     take: 200,
     include: {
