@@ -7,7 +7,7 @@ import { api, ApiClientError } from "@/lib/client-api";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -38,7 +38,7 @@ export default function LoginPage() {
         </div>
         <p className="text-sm text-[#737373]">Production & Inventory Management</p>
         <label className="erp-label">Username</label>
-        <input className="erp-input" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input className="erp-input" placeholder="Enter username" autoComplete="username" autoCapitalize="none" autoCorrect="off" value={username} onChange={(e) => setUsername(e.target.value)} />
         <label className="erp-label">Password</label>
         <input
           className="erp-input"

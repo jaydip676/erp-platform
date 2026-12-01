@@ -8,7 +8,7 @@ import { ExpandIcon } from "@/components/expand-icon";
 import { DateInput } from "@/components/date-input";
 import { Busy } from "@/components/spinner";
 import { useDateAllowed, useDateLimits } from "@/components/entry-window";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SkeletonTable } from "@/components/skeleton";
 import { api, ApiClientError } from "@/lib/client-api";
 import { useSubmit } from "@/lib/use-submit";
@@ -57,11 +57,15 @@ const fmt = (n: number) => Number(n.toFixed(3)).toLocaleString("en-IN");
 const tagOf = (f: Formula) => (f.name || f.code).toUpperCase().replace(/[^A-Z0-9]+/g, "") || "MN";
 const stampOf = (iso: string) => iso.slice(2).replaceAll("-", "");
 
-export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boolean; canDelete?: boolean }) {
-  // Opening stock entries are only added and removed here, so "isAdmin" is the Add right.
+export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin }: { isAdmin: boolean; canDelete?: boolean; canEdit?: boolean }) {
+  // "isAdmin" is the Add right; Edit and Delete come separately.
   const dateOk = useDateAllowed();
   const limits = useDateLimits();
   const [entering, setEntering] = useState(false);
+  // The voucher being corrected, or null when a new entry is being made. The new entry's own draft is kept aside meanwhile.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState<string | null>(null);
+  const stash = useRef<{ date: string; notes: string; qty: Record<string, string>; masters: BatchRow[]; finals: BatchRow[] } | null>(null);
   const confirm = useConfirm();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [inventory, setInventory] = useState<InvItem[]>([]);
@@ -126,13 +130,13 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || editing) return;
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({ date, notes, qty, masters, finals }));
     } catch {
       /* storage not available */
     }
-  }, [loaded, date, notes, qty, masters, finals]);
+  }, [loaded, editing, date, notes, qty, masters, finals]);
 
   const storeItems = inventory.filter((i) => i.group === "Store Item" || i.group === "Pouch Item").sort((a, b) => a.name.localeCompare(b.name));
   const sizes = useMemo(() => [...new Set(inventory.filter((i) => i.group === "Finished Goods").map((i) => i.name).filter(Boolean))].sort(), [inventory]);
@@ -243,8 +247,8 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
   async function post() {
     if (lines.length === 0) { setMsg({ ok: false, text: "Enter at least one quantity." }); return; }
     const ok = await confirm({
-      title: `Post opening stock as on ${showDate(date)}?`,
-      confirm: "Post opening stock",
+      title: editing ? `Save changes to ${editing}?` : `Post opening stock as on ${showDate(date)}?`,
+      confirm: editing ? "Save changes" : "Post opening stock",
       body: (
         <div className="space-y-2 text-sm">
           <ul className="space-y-1">
@@ -258,24 +262,78 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
               </li>
             ))}
           </ul>
-          {previous.length > 0 && <p className="font-semibold text-amber-700">{previous.length} opening entr{previous.length === 1 ? "y is" : "ies are"} already posted. This adds to it.</p>}
-          <p className="text-[#737373]">It posts as one opening voucher. You can remove it later as long as nothing from it has been used.</p>
+          {!editing && previous.length > 0 && <p className="font-semibold text-amber-700">{previous.length} opening entr{previous.length === 1 ? "y is" : "ies are"} already posted. This adds to it.</p>}
+          {editing
+            ? <p className="text-[#737373]">{editing} is replaced by a new opening voucher with these figures. It is refused if a batch from it was already used, or if stock from it was used beyond the new figures.</p>
+            : <p className="text-[#737373]">It posts as one opening voucher. You can remove it later as long as nothing from it has been used.</p>}
         </div>
       ),
     });
     if (!ok) return;
     try {
-      const d = await api<{ voucher_no: string; lines: number; batches: number }>("/api/opening-stock", {
-        method: "POST",
-        body: JSON.stringify({ date, notes: notes || undefined, lines }),
-      });
-      setMsg({ ok: true, text: `${d.voucher_no} posted: ${d.lines} lines${d.batches ? `, ${d.batches} batches created` : ""}.` });
-      setQty({}); setMasters([]); setFinals([]); setNotes("");
-      setEntering(false);
-      try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+      const d = await api<{ voucher_no: string; lines: number; batches: number }>(
+        editing ? `/api/opening-stock?no=${encodeURIComponent(editing)}` : "/api/opening-stock",
+        { method: editing ? "PATCH" : "POST", body: JSON.stringify({ date, notes: notes || undefined, lines }) },
+      );
+      if (editing) {
+        setMsg({ ok: true, text: `${editing} corrected. Saved as ${d.voucher_no}: ${d.lines} lines${d.batches ? `, ${d.batches} batches` : ""}.` });
+        closeEntry();
+      } else {
+        setMsg({ ok: true, text: `${d.voucher_no} posted: ${d.lines} lines${d.batches ? `, ${d.batches} batches created` : ""}.` });
+        setQty({}); setMasters([]); setFinals([]); setNotes("");
+        setEntering(false);
+        try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+      }
       loadLists();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof ApiClientError ? e.message : "Could not post. Try again." });
+      setMsg({ ok: false, text: e instanceof ApiClientError ? e.message : editing ? "Could not save the changes. Try again." : "Could not post. Try again." });
+    }
+  }
+
+  /** Closes the popup. After an edit, the new entry that was being typed comes back. */
+  function closeEntry() {
+    setEntering(false);
+    if (!editing) return;
+    const keep = stash.current;
+    stash.current = null;
+    setEditing(null);
+    setDate(keep?.date ?? todayISO()); setNotes(keep?.notes ?? ""); setQty(keep?.qty ?? {}); setMasters(keep?.masters ?? []); setFinals(keep?.finals ?? []);
+    setMsg(null);
+  }
+
+  /** Opens a posted entry in the same popup, filled with its lines. */
+  async function startEdit(no: string) {
+    setLoadingEdit(no);
+    try {
+      const d = await api<{ voucher_no: string; date: string; notes: string; lines: Record<string, unknown>[] }>(`/api/opening-stock?no=${encodeURIComponent(no)}`);
+      const nextQty: Record<string, string> = {};
+      const nextMasters: BatchRow[] = [];
+      const nextFinals: BatchRow[] = [];
+      let k = 1; // row keys only need to differ from each other; rows added later use the clock
+      for (const l of d.lines) {
+        const kind = l.kind as string;
+        if (kind === "RAW" || kind === "STORE") nextQty[`${kind}|${l.item_id}`] = String(l.qty);
+        else if (kind === "PRODUCT") {
+          const dept = l.department as string;
+          const key = dept === "EXTRUSION" ? `PRODUCT|EXTRUSION|${l.size}|` : dept === "FG" ? `PRODUCT|FG|${l.size}|${l.valve}|${l.brand}` : `PRODUCT|${dept}|${l.size}|${l.valve}`;
+          nextQty[key] = String(l.qty);
+        } else if (kind === "REJECT") {
+          for (const t of ["repair", "second", "scrap"] as const) if (Number(l[t]) > 0) nextQty[`REJECT|${l.size}|${l.valve}|${t}`] = String(l[t]);
+        } else if (kind === "MASTER") {
+          nextMasters.push({ key: k++, formula_id: l.formula_id == null ? "" : Number(l.formula_id), master_group: "", kg: String(l.kg), count: String(l.count) });
+        } else if (kind === "FINAL") {
+          nextFinals.push({ key: k++, formula_id: l.formula_id == null ? "" : Number(l.formula_id), master_group: String(l.master_group ?? ""), kg: String(l.kg), count: String(l.count) });
+        }
+      }
+      if (!editing) stash.current = { date, notes, qty, masters, finals };
+      setEditing(no);
+      setDate(d.date); setNotes(d.notes ?? ""); setQty(nextQty); setMasters(nextMasters); setFinals(nextFinals);
+      setTab("raw"); setQ(""); setMsg(null);
+      setEntering(true);
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof ApiClientError ? e.message : "Could not open this entry. Try again." });
+    } finally {
+      setLoadingEdit(null);
     }
   }
 
@@ -394,10 +452,15 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
 
   return (
     <div className="space-y-4">
-      {isAdmin && entering && (
-      <Modal title="New opening stock" onClose={() => setEntering(false)} busy={posting} size="xl">
+      {entering && (
+      <Modal title={editing ? `Edit ${editing}` : "New opening stock"} onClose={closeEntry} busy={posting} size="xl">
       <div className="space-y-4">
       <div className="erp-panel">
+        {editing && (
+          <p className="erp-hint font-medium text-amber-700">
+            You are correcting {editing}. “In system now” below still includes this entry. Saving replaces it with a new voucher number.
+          </p>
+        )}
         <p className="erp-hint">
           Enter what was physically on hand before this software was used. Count everything at the cut-off and enter it here with the go-live date.
           Each item lands in the same place a normal entry would put it, so production can carry on from it the next day.
@@ -605,7 +668,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
           className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 z-30 h-12 -translate-x-1/2 rounded-full bg-[#171717] px-5 text-[15px] font-semibold text-white shadow-lg lg:hidden"
           onClick={() => document.getElementById("opening-review")?.scrollIntoView({ behavior: "smooth", block: "center" })}
         >
-          Review &amp; post · {filled.reduce((n, t) => n + summary[t.id].rows, 0)} rows
+          {editing ? "Review & save" : "Review & post"} · {filled.reduce((n, t) => n + summary[t.id].rows, 0)} rows
         </button>
       )}
 
@@ -628,9 +691,10 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
         {msg && <Banner ok={msg.ok} onClose={() => setMsg(null)}>{msg.text}</Banner>}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="erp-btn" onClick={postOnce} disabled={posting || lines.length === 0 || missingGroup}>
-            {posting ? <Busy>Posting…</Busy> : `Post opening stock (${showDate(date)})`}
+            {posting ? <Busy>{editing ? "Saving…" : "Posting…"}</Busy> : editing ? `Save changes (${showDate(date)})` : `Post opening stock (${showDate(date)})`}
           </button>
-          {filled.length > 0 && <button type="button" className="erp-btn erp-btn-secondary" onClick={clearDraft}>Clear all</button>}
+          {editing && <button type="button" className="erp-btn erp-btn-secondary" onClick={closeEntry} disabled={posting}>Cancel</button>}
+          {!editing && filled.length > 0 && <button type="button" className="erp-btn erp-btn-secondary" onClick={clearDraft}>Clear all</button>}
         </div>
       </div>
 
@@ -643,7 +707,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
           <h3 className="m-0 text-base font-semibold">Posted opening entries</h3>
           {isAdmin && <AddButton label="New opening stock" onClick={() => setEntering(true)} />}
         </div>
-        <p className="erp-hint">Open an entry to see every line.{canDelete ? " Remove takes it back out, as long as nothing from it has been used yet." : ""}</p>
+        <p className="erp-hint">Open an entry to see every line.{canEdit ? " Edit corrects the figures." : ""}{canDelete ? " Remove takes it back out, as long as nothing from it has been used yet." : ""}</p>
         {openings.length === 0 && <p className="text-sm text-[#a3a3a3]">No opening stock posted yet.</p>}
         <div className="space-y-2">
           {openings.map((o) => {
@@ -659,7 +723,10 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
                     <span className="text-sm text-[#737373]">{showDate(o.date)} · {o.lines.length} lines{o.by ? ` · by ${o.by}` : ""}</span>
                     {voided && <span className="text-xs font-semibold text-rose-700">Removed</span>}
                   </button>
-                  {!voided && canDelete && dateOk(o.date) && <IconAction kind="delete" label="Remove" onClick={() => remove(o.voucher_no)} />}
+                  <div className="flex items-center gap-1">
+                    {!voided && canEdit && dateOk(o.date) && <IconAction kind="edit" label="Edit" disabled={loadingEdit !== null} onClick={() => startEdit(o.voucher_no)} />}
+                    {!voided && canDelete && dateOk(o.date) && <IconAction kind="delete" label="Remove" onClick={() => remove(o.voucher_no)} />}
+                  </div>
                 </div>
                 {isOpen && (
                   <div className="border-t border-[#e5e5e5] px-3 py-2">

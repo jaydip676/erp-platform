@@ -43,15 +43,18 @@ export async function dispatchOptions() {
   const have = balances(fgRows);
   const rawHave = balances(rawRows0);
   const storeHave = balances(storeRows0);
-  const [products, rawRows, storeRows] = await Promise.all([
+  const [products, rawRows, storeRows, catalog] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: [...have.keys()] } }, orderBy: [{ size: "asc" }, { valveType: "asc" }, { brand: "asc" }] }),
     prisma.rawMaterial.findMany({ where: { id: { in: [...rawHave.keys()] } }, orderBy: { name: "asc" } }),
     prisma.inventoryItem.findMany({ where: { id: { in: [...storeHave.keys()] }, group: { in: STORE_GROUPS } }, orderBy: { name: "asc" } }),
+    prisma.catalogItem.findMany({ where: { active: true, bagPcs: { gt: 0 } }, select: { size: true, valve: true, bagPcs: true }, orderBy: { id: "asc" } }),
   ]);
+  const perBag = new Map<string, number>();
+  for (const c of catalog) { const k = `${c.size}|${c.valve}`; if (!perBag.has(k) && c.bagPcs) perBag.set(k, c.bagPcs); }
 
   const finished = products
     .filter((p) => (have.get(p.id) ?? 0) > 0)
-    .map((p) => ({ product_id: p.id, size: p.size, valve: p.valveType, brand: p.brand, balance: have.get(p.id) ?? 0 }));
+    .map((p) => ({ product_id: p.id, size: p.size, valve: p.valveType, brand: p.brand, balance: have.get(p.id) ?? 0, bag_pcs: perBag.get(`${p.size}|${p.valveType}`) ?? 0 }));
   const groups = (kind: "MASTER" | "FINAL") => {
     const m = new Map<string, { group: string; kg: number; batches: number }>();
     for (const b of batches.filter((x) => x.batchType === kind)) {

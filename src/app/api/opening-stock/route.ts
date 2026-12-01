@@ -5,11 +5,14 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-route";
 import { openingStockSchema } from "@/lib/schemas";
 import { postOpeningStock } from "@/lib/erp/transactions";
-import { listOpenings, openingBulkSchema, postOpeningBulk, voidOpening } from "@/lib/erp/opening";
+import { editOpening, listOpenings, openingBulkSchema, openingForEdit, postOpeningBulk, voidOpening } from "@/lib/erp/opening";
 
 export async function GET(req: Request) {
   try {
     await requirePerm(req, "masters.opening.view");
+    // One entry as editable lines, for the Edit popup.
+    const no = new URL(req.url).searchParams.get("no");
+    if (no) return NextResponse.json(await openingForEdit(no));
     return NextResponse.json(await listOpenings());
   } catch (e) {
     return jsonError(e);
@@ -29,6 +32,19 @@ export async function POST(req: Request) {
     const one = openingStockSchema.parse(json);
     assertEntryDate(u, one.date);
     return NextResponse.json(await postOpeningStock(u, one));
+  } catch (e) {
+    return jsonError(e);
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const u = await requirePerm(req, "masters.opening.edit");
+    const no = new URL(req.url).searchParams.get("no") ?? "";
+    const body = openingBulkSchema.parse(await req.json());
+    await assertVoucherRight(u, no, "edit");
+    assertEntryDate(u, body.date);
+    return NextResponse.json(await editOpening(u, no, body));
   } catch (e) {
     return jsonError(e);
   }

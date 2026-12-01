@@ -52,7 +52,7 @@ export function MastersTabs({ perms, initial, admin = false }: { perms: string[]
       {tab === "products" && <ProductsClient isAdmin={edit("products")} canAdd={add("products")} canDelete={del("products")} />}
       {tab === "batches" && <BatchesClient isAdmin={edit("batches")} canAdd={add("batches")} canDelete={del("batches")} />}
       {tab === "packing" && <PackingClient isAdmin={edit("packing")} canDelete={del("packing")} admin={admin} />}
-      {tab === "opening" && <OpeningClient isAdmin={add("opening")} canDelete={del("opening")} />}
+      {tab === "opening" && <OpeningClient isAdmin={add("opening")} canEdit={edit("opening")} canDelete={del("opening")} />}
       {tab === "groups" && (
         <CodeNameClient
           isAdmin={edit("groups")}

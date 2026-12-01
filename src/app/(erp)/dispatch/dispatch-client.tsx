@@ -17,7 +17,7 @@ import { useConfirm } from "@/components/confirm";
 import { showDate, todayISO } from "@/lib/dates";
 
 type Client = { id: number; name: string; phone: string; city: string };
-type FgOption = { product_id: number; size: string; valve: string; brand: string; balance: number };
+type FgOption = { product_id: number; size: string; valve: string; brand: string; balance: number; bag_pcs: number };
 type GroupOption = { group: string; kg: number; batches: number };
 type RawOption = { item_id: number; name: string; unit: string; balance: number };
 type StoreOption = RawOption & { group: string };
@@ -75,6 +75,7 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
   const [group, setGroup] = useState("");
   const [itemPick, setItemPick] = useState("");
   const [amount, setAmount] = useState("");
+  const [bags, setBags] = useState("");
 
   // New client
   const [adding, setAdding] = useState(false);
@@ -123,7 +124,7 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
   const amountOk = kind === "FG" ? Number.isInteger(num) && num > 0 : num > 0;
   const canAdd = amountOk && (kind === "FG" ? !!picked : isItemKind ? !!pickedItem : !!pickedGroup) && num <= left + 0.0005;
 
-  const chooseKind = (k: Kind) => { setKind(k); setSize(""); setValve(""); setBrand(""); setGroup(""); setItemPick(""); setAmount(""); };
+  const chooseKind = (k: Kind) => { setKind(k); setSize(""); setValve(""); setBrand(""); setGroup(""); setItemPick(""); setAmount(""); setBags(""); };
   const addLine = () => {
     if (!canAdd) return;
     if (kind === "FG" && picked) {
@@ -133,7 +134,7 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
     } else if ((kind === "MASTER" || kind === "FINAL") && pickedGroup) {
       setLines((cur) => [...cur, { key: Date.now(), kind, group: pickedGroup.group, label: pickedGroup.group, kg: num }]);
     }
-    setAmount("");
+    setAmount(""); setBags("");
   };
 
   const issues: string[] = [];
@@ -268,13 +269,16 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
                       </Select>
                     </label>
                     <label className="erp-label">Brand
-                      <Select className="erp-input" value={brand} disabled={!valve} onChange={(e) => setBrand(e.target.value)}>
+                      <Select className="erp-input" value={brand} disabled={!valve} onChange={(e) => { const b = brands.find((o) => o.brand === e.target.value); setBrand(e.target.value); const n = Number(bags); if (bags && b?.bag_pcs && n > 0) setAmount(String(Math.round(n * b.bag_pcs))); }}>
                         <option value="">{valve ? "Select brand" : "Select valve first"}</option>
                         {brands.map((o) => <option key={o.product_id} value={o.brand}>{o.brand || "No brand"} · {fmt(o.balance - usedFg(o.product_id))} PCS</option>)}
                       </Select>
                     </label>
+                    <label className="erp-label">Bags{picked?.bag_pcs ? ` (${fmt(picked.bag_pcs)} PCS each)` : ""}
+                      <input className="erp-input text-right" type="number" inputMode="numeric" min={1} step={1} placeholder="0" disabled={!picked} value={bags} onChange={(e) => { const v = e.target.value; setBags(v); const n = Number(v); if (v === "") setAmount(""); else if (picked?.bag_pcs && Number.isFinite(n)) setAmount(String(Math.round(n * picked.bag_pcs))); }} />
+                    </label>
                     <label className="erp-label">PCS
-                      <input className="erp-input text-right" autoFocus={false} type="number" inputMode="numeric" min={1} step={1} placeholder="0" value={amount} onChange={(e) => setAmount(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAndClose(); } }} />
+                      <input className="erp-input text-right" autoFocus={false} type="number" inputMode="numeric" min={1} step={1} placeholder="0" value={amount} onChange={(e) => { setAmount(e.target.value); setBags(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAndClose(); } }} />
                     </label>
                   </div>
                 ) : isItemKind ? (
