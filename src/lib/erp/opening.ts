@@ -9,6 +9,7 @@ import { STORE_GROUPS, formulaTag } from "@/lib/erp/codes";
 import { segmentForSize } from "@/lib/erp/segments";
 import { deptByCode, nextNo } from "@/lib/erp/transactions";
 import { itemNamer } from "@/lib/erp/labels";
+import { assertFinalLink } from "@/lib/erp/final-link";
 
 /** Departments that hold tube PCS. Green Tube is by size only; the rest are size / valve. */
 export const OPENING_TUBE_DEPTS = ["EXTRUSION", "CURED", "QC", "FG"] as const;
@@ -99,6 +100,7 @@ async function prepareOpening(body: z.infer<typeof openingBulkSchema>) {
       if (!tags.has(key)) tags.set(key, await tagFor(l.formula_id, l.kind));
     }
     if (l.kind === "FINAL" && !/^MB-[A-Z0-9]+$/.test(l.master_group)) throw new ApiError(`Master group ${l.master_group} is not valid. Use a name like MB-MASTERV2.`);
+    if (l.kind === "FINAL") await assertFinalLink(l.formula_id, l.master_group);
   }
 
   const dept = {

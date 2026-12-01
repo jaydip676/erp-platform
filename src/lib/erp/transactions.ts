@@ -10,6 +10,7 @@ import { getSetting } from "@/lib/erp/settings";
 import type { User } from "@prisma/client";
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
 import { STORE_GROUPS, drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
+import { assertFinalLink } from "@/lib/erp/final-link";
 
 type Tx = Prisma.TransactionClient;
 
@@ -185,6 +186,8 @@ export async function postFinalBatch(
     additional_items: { material_id: number; kg: number }[];
   },
 ) {
+  // The final formula and the master group must belong together.
+  await assertFinalLink(body.formula_id, body.master_group);
   const add = r4(body.additional_items.reduce((s, i) => s + i.kg, 0));
   const total = r4(body.master_kg + add);
   const voucherDate = parseISODate(body.date);

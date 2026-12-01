@@ -162,6 +162,10 @@ model Recipe {
   batchType String       @default("MASTER") @map("batch_type") @db.VarChar(20)
   /// Final batch formulas only: KG of master batch used in each final batch.
   masterKg  Float        @default(60) @map("master_kg")
+  /// Final batch formulas only: the master batch formula this final is made from. One final per master.
+  masterRecipeId Int?     @unique @map("master_recipe_id")
+  masterRecipe   Recipe?  @relation("FinalFromMaster", fields: [masterRecipeId], references: [id], onDelete: SetNull)
+  finalRecipe    Recipe?  @relation("FinalFromMaster")
   active    Boolean      @default(true)
   items     RecipeItem[]
 

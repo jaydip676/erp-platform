@@ -23,7 +23,7 @@ type InvItem = { id: number; name: string; group: string; unit: string };
 type CatalogRow = { size: string; valve?: string };
 type Product = { id: number; size: string; valve_type: string; brand?: string };
 type Brand = { id: number; name: string };
-type Formula = { id: number; code: string; name: string | null; batch_type: string };
+type Formula = { id: number; code: string; name: string | null; batch_type: string; master_recipe_id?: number | null; final_recipe_id?: number | null };
 type StockRow = { itemType: string; itemId: number; department: string; balance: number };
 type OpeningLine = { category: string; item: string; qty: number; unit: string };
 type Opening = { voucher_no: string; date: string; status: string; notes: string | null; by: string; lines: OpeningLine[] };
@@ -157,6 +157,17 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
   }, [catalog, products, sizes]);
   const masterFormulas = formulas.filter((f) => (f.batch_type || "MASTER") === "MASTER");
   const finalFormulas = formulas.filter((f) => f.batch_type === "FINAL");
+  // A final formula is fixed to one master formula: picking one sets the other.
+  const groupOfFormula = (f: Formula) => `MB-${tagOf(f)}`;
+  const groupForFinal = (finalId: number | "") => {
+    const fin = finalFormulas.find((f) => f.id === finalId);
+    const m = fin?.master_recipe_id ? masterFormulas.find((x) => x.id === fin.master_recipe_id) : undefined;
+    return m ? groupOfFormula(m) : "";
+  };
+  const finalForGroup = (group: string): number | "" => {
+    const m = masterFormulas.find((x) => groupOfFormula(x) === group);
+    return m?.final_recipe_id ?? "";
+  };
   const groupOptions = useMemo(
     () => [...new Set([...masterFormulas.map((f) => `MB-${tagOf(f)}`), ...masterGroups, "MB-MN"])],
     [masterFormulas, masterGroups],
@@ -409,14 +420,19 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
                   <tr key={r.key} className="max-lg:px-3">
                     {kind === "final" && (
                       <td className="erp-stack-full" data-label="Master batch group">
-                        <Select className="erp-input m-0" value={r.master_group} onChange={(e) => update(r.key, { master_group: e.target.value })}>
+                        <Select className="erp-input m-0" value={r.master_group} onChange={(e) => update(r.key, { master_group: e.target.value, formula_id: finalForGroup(e.target.value) })}>
                           <option value="">Choose…</option>
                           {groupOptions.map((g) => <option key={g} value={g}>{g}</option>)}
                         </Select>
                       </td>
                     )}
                     <td className="erp-stack-full" data-label={kind === "master" ? "Master batch formula" : "Final batch formula"}>
-                      <Select className="erp-input m-0" value={r.formula_id} onChange={(e) => update(r.key, { formula_id: e.target.value === "" ? "" : Number(e.target.value) })}>
+                      <Select className="erp-input m-0" value={r.formula_id} onChange={(e) => {
+                        const id = e.target.value === "" ? "" : Number(e.target.value);
+                        // A final formula brings its own master group.
+                        const g = kind === "final" ? groupForFinal(id) : "";
+                        update(r.key, g ? { formula_id: id, master_group: g } : { formula_id: id });
+                      }}>
                         <option value="">Manual (no formula)</option>
                         {list.map((x) => <option key={x.id} value={x.id}>{x.name || x.code}</option>)}
                       </Select>
@@ -437,7 +453,11 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
         <button
           type="button"
           className="erp-btn erp-btn-secondary"
-          onClick={() => setRows((cur) => [...cur, { key: Date.now(), formula_id: list[0]?.id ?? "", master_group: kind === "final" ? groupOptions[0] ?? "" : "", kg: "", count: "1" }])}
+          onClick={() => setRows((cur) => {
+            const first = list[0]?.id ?? "";
+            const g = kind === "final" ? groupForFinal(first) || groupOptions[0] || "" : "";
+            return [...cur, { key: Date.now(), formula_id: first, master_group: g, kg: "", count: "1" }];
+          })}
         >
           + Add row
         </button>

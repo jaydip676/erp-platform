@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/confirm";
 import { todayISO } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
-import { drawInOrder, finalGroup, masterGroup } from "@/lib/erp/codes";
+import { drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
 
 type Material = { id: number; code: string; name: string; stock_kg: number };
 type Batch = { id: number; batch_no: string; available_kg: number; total_kg: number; date?: string; from?: string | null };
@@ -26,6 +26,11 @@ type Formula = {
   batch_type: string;
   total_kg: number;
   master_kg?: number;
+  /** Master formulas: the one final formula made from it. Final formulas: the master formula they use. */
+  final_recipe_id?: number | null;
+  final_name?: string | null;
+  master_recipe_id?: number | null;
+  master_name?: string | null;
   items: { material_id: number; name: string; kg: number }[];
 };
 
@@ -178,7 +183,6 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const [masterLines, setMasterLines] = useState<Line[]>([]);
   const [finalLines, setFinalLines] = useState<Line[]>([]);
   const [finalFormulas, setFinalFormulas] = useState<Formula[]>([]);
-  const [finalFormulaId, setFinalFormulaId] = useState<number | "">("");
   const [masterDate, setMasterDate] = useState(() => todayISO());
   const [finalDate, setFinalDate] = useState(() => todayISO());
   const [masterGrp, setMasterGrp] = useState("");
@@ -192,6 +196,14 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const [newBatches, setNewBatches] = useState<string[]>([]);
   const [masterResult, setMasterResult] = useState("");
   const [finalResult, setFinalResult] = useState("");
+
+  const groupInit = useRef(false);
+
+  /** The final formula that is fixed for a master group, or undefined for manual master batches. */
+  function finalFor(group: string, masterList: Formula[], finalList: Formula[]) {
+    const m = masterList.find((x) => `MB-${formulaTag(x)}` === group);
+    return m?.final_recipe_id ? finalList.find((f) => f.id === m.final_recipe_id) : undefined;
+  }
 
   function linesFromFormula(f: Formula): Line[] {
     return f.items.map((i) => ({ material_id: i.material_id, kg: String(Number(i.kg.toFixed(4))) }));
@@ -215,11 +227,6 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
     setFormulas(masterFormulas);
     const finals = (Array.isArray(recipes) ? recipes : []).filter((f) => f.batch_type === "FINAL");
     setFinalFormulas(finals);
-    setFinalFormulaId((id) => {
-      if (id !== "" || finals.length === 0) return id;
-      setFinalLines(linesFromFormula(finals[0]));
-      return finals[0].id;
-    });
     setMaterials(m);
     setMasters(b);
     setFinals(Array.isArray(fin) ? fin : []);
@@ -232,7 +239,14 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
       }
       return m[0] ? [{ material_id: m[0].id, kg: "" }] : [];
     });
-    setMasterGrp((g) => g || (b.length ? masterGroup(b[b.length - 1].batch_no) : ""));
+    // First load: start on the group of the newest master batch and fill in its fixed final formula.
+    if (!groupInit.current) {
+      groupInit.current = true;
+      const first = b.length ? masterGroup(b[b.length - 1].batch_no) : "";
+      setMasterGrp(first);
+      const fin = finalFor(first, masterFormulas, finals);
+      setFinalLines(fin ? linesFromFormula(fin) : []);
+    }
     setReady(true);
   }
 
@@ -255,23 +269,32 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   }, [masters]);
   const selected = groups.find((g) => g.group === masterGrp);
 
-  // Final formula "FINAL V2" belongs with master group "MB-MASTERV2": match them on the V-number.
-  const versionOf = (text: string) => /V\s*(\d+)\s*$/i.exec(text.trim())?.[1] ?? null;
-  const finalFormula = finalFormulas.find((f) => f.id === finalFormulaId);
-  const finalVersion = finalFormula ? versionOf(finalFormula.name || finalFormula.code) : null;
-  const groupVersion = selected ? versionOf(selected.group) : null;
-  const mismatch = finalVersion && groupVersion && finalVersion !== groupVersion
-    ? `${finalFormula?.name || finalFormula?.code} is usually made from V${finalVersion} master batches, but ${selected?.group} is selected.`
-    : "";
-  // On first load, line the master group up with the default final formula.
-  const autoMatched = useRef(false);
-  useEffect(() => {
-    if (autoMatched.current || !finalVersion || groups.length === 0) return;
-    autoMatched.current = true;
-    const match = groups.find((g) => versionOf(g.group) === finalVersion);
-    if (match) setMasterGrp(match.group);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finalVersion, groups.length]);
+  // The user picks the master batch formula; its final formula is fixed (one final per master).
+  const finalFormula = finalFor(masterGrp, formulas, finalFormulas);
+  const finalFormulaId: number | "" = finalFormula?.id ?? "";
+  const masterOptions = useMemo(() => {
+    const opts: { group: string; label: string; kg: number; linked: boolean; manual: boolean }[] = [];
+    const seen = new Set<string>();
+    const kgOf = (g: string) => groups.find((x) => x.group === g)?.available_kg ?? 0;
+    for (const m of formulas) {
+      const g = `MB-${formulaTag(m)}`;
+      seen.add(g);
+      opts.push({ group: g, label: m.name || m.code, kg: kgOf(g), linked: !!m.final_recipe_id, manual: false });
+    }
+    // Master batches made without a formula (or from a formula that no longer exists) are used with a manual final formula.
+    for (const g of groups) {
+      if (seen.has(g.group)) continue;
+      opts.push({ group: g.group, label: g.group === "MB-MN" ? "Manual master batches" : `${g.group} (no formula)`, kg: g.available_kg, linked: true, manual: true });
+    }
+    return opts;
+  }, [formulas, groups]);
+  const selectedOpt = masterOptions.find((o) => o.group === masterGrp);
+
+  function pickMaster(group: string) {
+    setMasterGrp(group);
+    const fin = finalFor(group, formulas, finalFormulas);
+    setFinalLines(fin ? linesFromFormula(fin) : []);
+  }
 
   async function createMaster() {
     if (masterIssues.length || creating) return;
@@ -371,9 +394,10 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   // The master KG per batch is set on the final formula in Batch Master (60 when no formula is chosen).
   const masterKgNum = finalFormulas.find((f) => f.id === finalFormulaId)?.master_kg ?? 60;
   const masterKg = String(masterKgNum);
-  if (!selected) finalIssues.push("Choose a ready master batch group.");
+  if (selectedOpt && !selectedOpt.linked) finalIssues.push(`${selectedOpt.label} has no final formula yet. Link one in Batch Master.`);
+  else if (!selected) finalIssues.push(masterGrp ? `No ready ${selectedOpt?.label ?? masterGrp} master batch.` : "Choose the master batch formula.");
   if (masterKg.trim() === "" || !(masterKgNum > 0)) finalIssues.push("Enter the final KG per batch.");
-  else if (selected && masterKgNum * finalTimes > selected.available_kg + 0.0005) finalIssues.push(`${finalTimes} batch${finalTimes === 1 ? "" : "es"} need ${kgText(masterKgNum * finalTimes)} KG but only ${kgText(selected.available_kg)} KG is left in ${selected.group}.`);
+  else if (selected && masterKgNum * finalTimes > selected.available_kg + 0.0005) finalIssues.push(`${finalTimes} batch${finalTimes === 1 ? "" : "es"} need ${kgText(masterKgNum * finalTimes)} KG but only ${kgText(selected.available_kg)} KG is left in ${selectedOpt?.label ?? selected.group}.`);
   if (!fqOk) finalIssues.push("No. of Batch must be a whole number from 1 to 50.");
   if (finalCheck.short > 0) finalIssues.push(`${finalCheck.short} additional material${finalCheck.short === 1 ? " is" : "s are"} short on stock.`);
   if (finalCheck.bad > 0) finalIssues.push(`Fix ${finalCheck.bad} highlighted line${finalCheck.bad === 1 ? "" : "s"}.`);
@@ -536,12 +560,12 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
         <p className="erp-hint">The KG is taken from the chosen master group, oldest batch first. The final formula fills in the extra chemicals, or choose Manual.</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
           <label className="erp-label">
-            Master batch
-            <Select className="erp-input" value={masterGrp} onChange={(e) => setMasterGrp(e.target.value)}>
-              {groups.length === 0 && <option value="">No ready master batch</option>}
-              {groups.map((g) => (
-                <option key={g.group} value={g.group}>
-                  {g.group} · {kgText(g.available_kg)} KG
+            Master batch formula
+            <Select className="erp-input" value={masterGrp} onChange={(e) => pickMaster(e.target.value)}>
+              {masterOptions.length === 0 && <option value="">No master formula</option>}
+              {masterOptions.map((o) => (
+                <option key={o.group} value={o.group}>
+                  {o.label} · {o.kg > 0 ? `${kgText(o.kg)} KG ready` : "none ready"}
                 </option>
               ))}
             </Select>
@@ -551,36 +575,13 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
               </span>
             )}
           </label>
-          <label className="erp-label">
+          <div className="erp-label">
             Final batch formula
-            <Select
-              className="erp-input"
-              value={finalFormulaId}
-              onChange={(e) => {
-                if (e.target.value === "") {
-                  setFinalFormulaId("");
-                  setFinalLines([]);
-                } else {
-                  const f = finalFormulas.find((x) => x.id === Number(e.target.value));
-                  setFinalFormulaId(Number(e.target.value));
-                  if (f) {
-                    setFinalLines(linesFromFormula(f));
-                    // Pick the master group with the same version, when there is one.
-                    const v = versionOf(f.name || f.code);
-                    const match = v ? groups.find((g) => versionOf(g.group) === v) : undefined;
-                    if (match) setMasterGrp(match.group);
-                  }
-                }
-              }}
-            >
-              <option value="">Manual (no formula)</option>
-              {finalFormulas.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name || f.code} · {kgText(f.total_kg)} KG
-                </option>
-              ))}
-            </Select>
-          </label>
+            <div className={`erp-input flex items-center bg-[#f5f5f5] font-semibold ${selectedOpt && !selectedOpt.linked ? "text-red-700" : "text-[#404040]"}`}>
+              {!selectedOpt ? "—" : selectedOpt.manual ? "Manual (no formula)" : finalFormula ? `${finalFormula.name || finalFormula.code} · ${kgText(finalFormula.total_kg)} KG` : "Not linked"}
+            </div>
+            <span className="mt-1 block text-xs font-normal text-[#737373]">Fixed by the master formula. Set in Batch Master.</span>
+          </div>
           <label className="erp-label">
             Final KG per batch
             <input className="erp-input bg-[#f5f5f5] font-semibold text-[#404040]" type="number" readOnly value={masterKgNum} />
@@ -633,7 +634,6 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
         <button type="button" className="erp-btn mt-0" onClick={createFinal} disabled={finalIssues.length > 0 || finalCreating !== null}>
           {finalCreating ? <Busy>{`Creating ${finalCreating.done + 1} of ${finalCreating.total}…`}</Busy> : fqOk && fqNum > 1 ? `Post ${fqNum} Final Batches` : "Post Final Batch"}
         </button>
-        {mismatch && <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">⚠ {mismatch} Check before posting.</p>}
         {finalIssues.length > 0 && <ul className="mt-2 list-disc pl-5 text-xs font-semibold text-red-700">{finalIssues.map((t) => <li key={t}>{t}</li>)}</ul>}
         {finalResult && <Notice text={finalResult} onDone={() => setFinalResult("")} />}
         {finalMade.length > 0 && (

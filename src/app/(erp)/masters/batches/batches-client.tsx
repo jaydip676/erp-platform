@@ -28,9 +28,18 @@ type Recipe = {
   batch_type: string;
   total_kg: number;
   master_kg?: number;
+  master_recipe_id?: number | null;
+  master_name?: string | null;
+  final_recipe_id?: number | null;
+  final_name?: string | null;
   items: { material_id: number; code: string; name: string; kg: number }[];
 };
 type Line = { material_id: number; cons_qty: string };
+type SaveForm = { name: string; batch_type: "MASTER" | "FINAL"; master_kg: number; master_recipe_id: number | null; items: { material_id: number; kg: number }[] };
+
+/** Master formulas a final formula can be made from: the ones no other final formula uses yet. */
+const freeMasters = (recipes: Recipe[], selfId: number | null) =>
+  recipes.filter((r) => r.batch_type !== "FINAL" && (r.final_recipe_id == null || r.final_recipe_id === selfId));
 
 /** 2.5 -> 2.50, 2.50000 -> 2.50, 84 -> 84.00, 3.4205 -> 3.4205. At least 2 decimals, at most 4. */
 const qtyFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
@@ -43,6 +52,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
   const [name, setName] = useState("");
   const [batchType, setBatchType] = useState<"MASTER" | "FINAL">("MASTER");
   const [masterKg, setMasterKg] = useState("60");
+  const [masterRecipeId, setMasterRecipeId] = useState<number | "">("");
   const [lines, setLines] = useState<Line[]>([{ material_id: 0, cons_qty: "" }]);
   const [msg, setMsg] = useState("");
   const [pending, setPending] = useState<Recipe | null>(null);
@@ -104,7 +114,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
       return next;
     });
 
-  async function saveEdit(form: { name: string; batch_type: "MASTER" | "FINAL"; master_kg: number; items: { material_id: number; kg: number }[] }) {
+  async function saveEdit(form: SaveForm) {
     if (!editing) return;
     await api("/api/masters/batches", { method: "PATCH", body: JSON.stringify({ id: editing.id, ...form }) });
     setMsg(`${form.name} saved`);
@@ -115,6 +125,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
   const [creating, setCreating] = useState(false);
   const [createOnce, createBusy] = useSubmit(create);
   async function create() {
+    if (batchType === "FINAL" && masterRecipeId === "") { setMsg("Choose the master batch formula this final formula is made from."); return; }
     try {
       await api("/api/masters/batches", {
         method: "POST",
@@ -122,6 +133,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
           name,
           batch_type: batchType,
           master_kg: Number(masterKg) > 0 ? Number(masterKg) : 60,
+          master_recipe_id: batchType === "FINAL" && masterRecipeId !== "" ? masterRecipeId : null,
           items: lines
             .map((l) => ({
               material_id: l.material_id,
@@ -131,6 +143,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
         }),
       });
       setName("");
+      setMasterRecipeId("");
       setMsg("Batch formula saved");
       setCreating(false);
       await load();
@@ -156,6 +169,16 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
                 <option value="FINAL">Final batch formula</option>
               </Select>
             </label>
+            {batchType === "FINAL" && (
+              <label className="erp-label">
+                Made from master formula
+                <Select className="erp-input" value={masterRecipeId} onChange={(e) => setMasterRecipeId(e.target.value === "" ? "" : Number(e.target.value))}>
+                  <option value="">Choose master formula</option>
+                  {freeMasters(recipes, null).map((m) => <option key={m.id} value={m.id}>{m.name || m.code}</option>)}
+                </Select>
+                {freeMasters(recipes, null).length === 0 && <span className="mt-1 block text-xs font-normal text-amber-700">Every master formula already has a final formula. Add a new master formula first.</span>}
+              </label>
+            )}
             {batchType === "FINAL" && (
               <label className="erp-label">
                 Final KG per batch
@@ -252,6 +275,8 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
                     <span className="mt-0.5 block truncate text-xs text-[#737373]">
                       {r.items.length} material{r.items.length === 1 ? "" : "s"} · <b className="font-semibold text-[#171717]">{fmtQty(r.total_kg)} KG</b>
                       {r.batch_type === "FINAL" ? ` · Final ${fmtQty(r.master_kg ?? 60)} KG/batch` : ""}
+                      {r.batch_type === "FINAL" && (r.master_name ? <> · Made from <b className="font-semibold text-[#171717]">{r.master_name}</b></> : <b className="font-semibold text-amber-700"> · Master formula not set</b>)}
+                      {r.batch_type !== "FINAL" && r.final_name ? <> · Used by <b className="font-semibold text-[#171717]">{r.final_name}</b></> : null}
                     </span>
                   </span>
                 </button>
@@ -301,6 +326,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
       </div>
       {editing && (
         <EditBatchDialog
+          allRecipes={recipes}
           recipe={editing}
           materials={materials}
           onClose={() => setEditing(null)}
@@ -348,18 +374,21 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
 
 function EditBatchDialog({
   recipe,
+  allRecipes,
   materials,
   onClose,
   onSave,
 }: {
   recipe: Recipe;
+  allRecipes: Recipe[];
   materials: Material[];
   onClose: () => void;
-  onSave: (form: { name: string; batch_type: "MASTER" | "FINAL"; master_kg: number; items: { material_id: number; kg: number }[] }) => Promise<void>;
+  onSave: (form: SaveForm) => Promise<void>;
 }) {
   const [name, setName] = useState(recipe.name ?? "");
   const [type, setType] = useState<"MASTER" | "FINAL">(recipe.batch_type === "FINAL" ? "FINAL" : "MASTER");
   const [masterKgText, setMasterKgText] = useState(String(recipe.master_kg ?? 60));
+  const [linkId, setLinkId] = useState<number | "">(recipe.master_recipe_id ?? "");
   const [lines, setLines] = useState<Line[]>(recipe.items.map((i) => ({ material_id: i.material_id, cons_qty: String(Number(i.kg)) })));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -389,6 +418,7 @@ function EditBatchDialog({
   const problems = {
     name: name.trim() ? "" : "Enter a name.",
     master: type === "FINAL" && !(Number(masterKgText) > 0) ? "Enter the master KG above 0." : "",
+    link: type === "FINAL" && linkId === "" ? "Choose the master formula." : "",
     lines: lines.length === 0 ? "Add at least one material." : lineErrors.some(Boolean) ? "Fix the highlighted lines." : "",
   };
   const invalid = Object.values(problems).some(Boolean);
@@ -405,6 +435,7 @@ function EditBatchDialog({
         name: name.trim(),
         batch_type: type,
         master_kg: type === "FINAL" ? Number(masterKgText) : recipe.master_kg ?? 60,
+        master_recipe_id: type === "FINAL" && linkId !== "" ? linkId : null,
         items: lines.map((l) => ({ material_id: l.material_id, kg: Number(l.cons_qty) })),
       });
     } catch (e) {
@@ -443,6 +474,16 @@ function EditBatchDialog({
                 <option value="FINAL">Final batch formula</option>
               </Select>
             </label>
+            {type === "FINAL" && (
+              <label className="block text-sm font-semibold text-[#404040]">
+                Made from master formula <span className="text-red-600">*</span>
+                <Select className={`erp-input ${tried && problems.link ? "border-red-400" : ""}`} value={linkId} onChange={(e) => setLinkId(e.target.value === "" ? "" : Number(e.target.value))}>
+                  <option value="">Choose master formula</option>
+                  {freeMasters(allRecipes, recipe.id).map((m) => <option key={m.id} value={m.id}>{m.name || m.code}</option>)}
+                </Select>
+                {show(problems.link)}
+              </label>
+            )}
             {type === "FINAL" && (
               <label className="block text-sm font-semibold text-[#404040]">
                 Final KG per batch <span className="text-red-600">*</span>
