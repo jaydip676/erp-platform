@@ -51,6 +51,7 @@ const TYPES: [string, string][] = [
   ["OPENING", "Opening stock"],
   ["DISPATCH", "Dispatch"],
   ["TRANSFER", "Stock transfer"],
+  ["REPAIR", "Repair transfer"],
 ];
 
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });

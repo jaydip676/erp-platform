@@ -10,6 +10,7 @@ import { segmentForSize } from "@/lib/erp/segments";
 import { deptByCode, nextNo } from "@/lib/erp/transactions";
 import { itemNamer } from "@/lib/erp/labels";
 import { assertFinalLink } from "@/lib/erp/final-link";
+import { assertRepairNotUsed } from "@/lib/erp/repair-balance";
 
 /** Departments that hold tube PCS. Green Tube is by size only; the rest are size / valve. */
 export const OPENING_TUBE_DEPTS = ["EXTRUSION", "CURED", "QC", "FG"] as const;
@@ -258,6 +259,7 @@ async function takeOutTx(tx: Tx, user: User, voucherNo: string, why: Why) {
   const v = await tx.voucher.findUnique({ where: { voucherNo }, include: { stockLedgers: true } });
   if (!v || v.voucherType !== "OPENING") throw new ApiError("Opening voucher not found", 404);
   if (v.status === "VOID") throw new ApiError(`${voucherNo} is already removed.`);
+  await assertRepairNotUsed(tx, v.id, voucherNo);
   const lines = v.stockLedgers.filter((l) => Number(l.qtyIn) > 0);
   const name = await itemNamer();
   const verb = why === "Removed" ? "removed" : "edited";

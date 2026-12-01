@@ -18,8 +18,8 @@ export async function getPlant(from: Date, to: Date) {
     }),
     prisma.voucher.findMany({ orderBy: { id: "desc" }, take: 8 }),
     prisma.rejection.findMany({
-      // Opening stock rejects are not production of the period.
-      where: { rejectionDate: { gte: from, lte: to }, voucher: { status: { not: "VOID" }, voucherType: { not: "OPENING" } } },
+      // Opening stock rejects and repair transfers are not new production rejections of the period.
+      where: { rejectionDate: { gte: from, lte: to }, voucher: { status: { not: "VOID" }, voucherType: { notIn: ["OPENING", "REPAIR"] } } },
       include: { department: true },
     }),
     prisma.product.findMany({ where: { active: true } }),

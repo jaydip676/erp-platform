@@ -131,6 +131,10 @@ export async function editVoucher(user: User, p: VoucherEdit) {
 
   // Batches, opening stock, transfers and dispatches: their quantities are tied to the stock they moved,
   // so only the date and notes can change. Delete and re-enter to change quantities.
-  await prisma.voucher.update({ where: { id: v.id }, data: { voucherDate: date, notes } });
+  // Rejection rows (opening rejects, repair transfers) carry the voucher date too.
+  await prisma.$transaction([
+    prisma.voucher.update({ where: { id: v.id }, data: { voucherDate: date, notes } }),
+    prisma.rejection.updateMany({ where: { voucherId: v.id }, data: { rejectionDate: date } }),
+  ]);
   return { voucher_no: v.voucherNo };
 }

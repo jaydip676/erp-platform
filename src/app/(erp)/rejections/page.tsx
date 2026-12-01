@@ -17,7 +17,7 @@ export default async function RejectionsPage() {
   }
   return (
     <>
-      <RejectionsClient />
+      <RejectionsClient canAdd={perms.includes("rejections.repair.add")} canDelete={perms.includes("rejections.repair.delete")} canRegister={perms.includes("rejections.register.view")} canRepair={perms.includes("rejections.repair.view")} />
     </>
   );
 }

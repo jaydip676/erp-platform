@@ -2,6 +2,7 @@ import type { Prisma, User } from "@prisma/client";
 import { ApiError } from "@/lib/api-route";
 import { addLedger, productBalance, r4, rawMaterialBalance, storeItemBalance } from "@/lib/erp/stock";
 import { itemNamer } from "@/lib/erp/labels";
+import { assertRepairNotUsed } from "@/lib/erp/repair-balance";
 
 type Tx = Prisma.TransactionClient;
 
@@ -24,6 +25,9 @@ export async function reverseVoucherTx(tx: Tx, user: Pick<User, "username">, vou
     cur.delta += Number(l.qtyIn) - Number(l.qtyOut);
     net.set(key, cur);
   }
+
+  // Repair PCS that a repair transfer already moved on cannot be taken away.
+  await assertRepairNotUsed(tx, v.id, voucherNo);
 
   // Checks first, so nothing is written when the voucher cannot be removed.
   const batches: { id: number; delta: number }[] = [];

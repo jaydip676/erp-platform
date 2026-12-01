@@ -74,7 +74,17 @@ export const PERMISSION_PAGES: PermPage[] = [
       { base: "stock.transfer", label: "Stock Transfer", actions: VED },
     ],
   },
-  { page: "rejections", label: "Rejections", href: "/rejections", view: "rejections.view", items: [] },
+  {
+    page: "rejections",
+    label: "Rejections",
+    href: "/rejections",
+    view: "rejections.view",
+    items: [
+      { base: "rejections.register", label: "Rejection Register", actions: V },
+      // Moving repaired pieces back to OK stock, or down to Second or Scrap.
+      { base: "rejections.repair", label: "Repair Transfer", actions: VED },
+    ],
+  },
   { page: "reports", label: "Daily Report", href: "/reports", view: "reports.view", items: [] },
   { page: "vouchers", label: "Vouchers", href: "/vouchers", view: "vouchers.view", items: [] },
   {
@@ -103,6 +113,7 @@ const DISPATCH_KINDS = ["fg", "master", "final", "raw", "store", "pouch"];
 function legacy(k: string): string[] {
   if (/^(materials\.(raw|store|pouch)|mixing\.(master|final)|process\.(extrusion|curing|inspection|packing)|stock\.transfer)$/.test(k)) return [`${k}.view`, `${k}.add`];
   if (k === "stock.departments") return ["stock.departments.view"];
+  if (k === "rejections.view") return ["rejections.register.view"];
   if (k === "dispatch.post") return DISPATCH_KINDS.flatMap((d) => [`dispatch.${d}.view`, `dispatch.${d}.add`]);
   if (k === "dispatch.clients") return ["dispatch.clients.view", "dispatch.clients.add", "dispatch.clients.edit"];
   return [k];
@@ -139,6 +150,7 @@ export const VOUCHER_SECTION: Record<string, string | string[]> = {
   INSPECTION: "process.inspection",
   PACKING: "process.packing",
   TRANSFER: "stock.transfer",
+  REPAIR: "rejections.repair",
   OPENING: "masters.opening",
   DISPATCH: DISPATCH_KINDS.map((d) => `dispatch.${d}`),
 };
