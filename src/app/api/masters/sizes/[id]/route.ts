@@ -4,13 +4,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
+import { audited } from "@/lib/audit";
 
 const patchSchema = z.object({
   size: z.string().min(1).optional(),
   add_valve: z.string().min(1).optional(),
 });
 
-export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function handlePATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     await requirePerm(req, "masters.products.edit");
     const { id } = await ctx.params;
@@ -39,3 +40,5 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     bustMasters();
   }
 }
+
+export const PATCH = audited(handlePATCH);

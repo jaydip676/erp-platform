@@ -97,6 +97,7 @@ export function ErpNav({ perms, admin }: { perms: string[]; admin: boolean }) {
         <>
           <Group label="Admin" />
           <Item href="/users" label="Users & Permissions" icon="users" pathname={pathname} />
+          <Item href="/activity" label="Activity log" icon="list" pathname={pathname} />
           <Item href="/settings" label="Settings" icon="settings" pathname={pathname} />
         </>
       )}

@@ -7,6 +7,7 @@ import { ApiError, jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { INVENTORY_UNITS, normalizeInventoryUnit } from "@/lib/erp/units";
 import { STORE_GROUPS, findFixedItem } from "@/lib/erp/codes";
+import { audited } from "@/lib/audit";
 
 const unitSchema = z.string().min(1).transform((value, ctx) => {
   try {
@@ -147,7 +148,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.items.add");
     const body = itemSchema.parse(await req.json());
@@ -197,7 +198,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.items.edit");
     const body = itemSchema.extend({ id: z.number().int() }).parse(await req.json());
@@ -315,7 +316,7 @@ async function blockers(item: { id: number; code: string; name: string; group: s
   return found;
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.items.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -332,3 +333,7 @@ export async function DELETE(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

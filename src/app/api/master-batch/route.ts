@@ -4,8 +4,9 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-route";
 import { masterBatchSchema } from "@/lib/schemas";
 import { postMasterBatch } from "@/lib/erp/transactions";
+import { audited } from "@/lib/audit";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const u = await requirePerm(req, "mixing.master.add");
     const body = masterBatchSchema.parse(await req.json());
@@ -16,3 +17,5 @@ export async function POST(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);

@@ -5,6 +5,7 @@ import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { assertEntryDate, assertVoucherRight } from "@/lib/erp/rights";
 import { dispatchOptions, dispatchSchema, listDispatches, postDispatch, voidDispatch } from "@/lib/erp/dispatch";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
 
 const KIND_SECTION = { FG: "dispatch.fg", RAW: "dispatch.raw", MASTER: "dispatch.master", FINAL: "dispatch.final" } as const;
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const u = await requireUser(req);
     const body = dispatchSchema.parse(await req.json());
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     const u = await requireUser(req);
     const no = new URL(req.url).searchParams.get("no") ?? "";
@@ -49,3 +50,6 @@ export async function DELETE(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);
+export const DELETE = audited(handleDELETE);

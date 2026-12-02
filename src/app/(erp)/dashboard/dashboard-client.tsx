@@ -241,7 +241,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
     { label: "Scrap", value: k.scrap, color: COLORS.bad },
   ];
   const segColors = [COLORS.ink, COLORS.ok, COLORS.amber, COLORS.sky, COLORS.axis];
-  const totals = filtered.reduce((t, r) => ({ gross: t.gross + r.gross, ok: t.ok + r.ok, rejection: t.rejection + r.rejection, weight: t.weight + r.weight_kg }), { gross: 0, ok: 0, rejection: 0, weight: 0 });
+  const totals = filtered.reduce((t, r) => ({ gross: t.gross + r.gross, ok: t.ok + r.ok, repair: t.repair + r.repair, second: t.second + r.second, scrap: t.scrap + r.scrap, rejection: t.rejection + r.rejection, weight: t.weight + r.weight_kg }), { gross: 0, ok: 0, repair: 0, second: 0, scrap: 0, rejection: 0, weight: 0 });
 
   return (
     <div className="space-y-5">
@@ -303,7 +303,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             />
           )}
           <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="text-[#737373]">Gross at extrusion</div><div className="mt-0.5 text-sm font-semibold">{num.format(k.gross_pcs)} pcs</div></div>
+            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="text-[#737373]">Inspected</div><div className="mt-0.5 text-sm font-semibold">{num.format(k.gross_pcs)} pcs</div></div>
             <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="text-[#737373]">Packed to finished goods</div><div className="mt-0.5 text-sm font-semibold">{num.format(s.reduce((sum, d) => sum + d.packed, 0))} pcs</div></div>
           </div>
         </Card>
@@ -504,7 +504,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
         {filtered.length > 0 && (
           <div className="grid grid-cols-2 gap-px border-y border-[#ececec] bg-[#ececec] md:grid-cols-5">
             {[
-              ["Gross", num.format(totals.gross)],
+              ["Total prod", num.format(totals.gross)],
               ["OK", num.format(totals.ok)],
               ["Rejected", num.format(totals.rejection)],
               ["Weight", `${dec.format(totals.weight)} kg`],
@@ -531,32 +531,36 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             <table className="w-full border-collapse text-[13px]">
               <thead className="sticky top-0 z-10 bg-white">
                 <tr className="border-b border-[#ececec] text-left text-[11px] uppercase tracking-wide text-[#a3a3a3]">
-                  <th className="px-5 py-2.5 font-medium">Size</th>
+                  <th className="px-5 py-2.5 font-medium">S.No</th>
+                  <th className="px-3 py-2.5 font-medium">Size</th>
                   <th className="px-3 py-2.5 font-medium">Valve</th>
                   <th className="px-3 py-2.5 font-medium">Type</th>
-                  <th className="px-3 py-2.5 text-right font-medium">Gross</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Total prod</th>
                   <th className="px-3 py-2.5 text-right font-medium">Repair</th>
                   <th className="px-3 py-2.5 text-right font-medium">Second</th>
                   <th className="px-3 py-2.5 text-right font-medium">Scrap</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Total rej</th>
                   <th className="px-3 py-2.5 text-right font-medium">OK</th>
                   <th className="px-3 py-2.5 text-right font-medium">Kg / pc</th>
-                  <th className="px-3 py-2.5 text-right font-medium">Weight kg</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Total weight</th>
                   <th className="px-5 py-2.5 font-medium" style={{ minWidth: 150 }}>Yield</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => {
+                {filtered.map((r, i) => {
                   const y = r.yield_pct;
                   const tone = y == null ? COLORS.axis : y >= 97 ? COLORS.ok : y >= 95 ? COLORS.amber : COLORS.bad;
                   return (
                     <tr key={r.product_id} className="border-b border-[#f3f3f3] transition-colors hover:bg-[#fafafa]">
-                      <td className="px-5 py-3 font-semibold text-[#0a0a0a]">{r.size}</td>
+                      <td className="px-5 py-3 tabular-nums text-[#a3a3a3]">{i + 1}</td>
+                      <td className="px-3 py-3 font-semibold text-[#0a0a0a]">{r.size}</td>
                       <td className="px-3 py-3 text-[#404040]">{r.valve}</td>
                       <td className="px-3 py-3"><span className="rounded-md bg-[#f5f5f5] px-2 py-0.5 text-xs text-[#525252]">{r.segment}</span></td>
                       <td className="px-3 py-3 text-right tabular-nums">{num.format(r.gross)}</td>
                       <td className="px-3 py-3 text-right tabular-nums text-[#737373]">{r.repair || "–"}</td>
                       <td className="px-3 py-3 text-right tabular-nums text-[#737373]">{r.second || "–"}</td>
                       <td className="px-3 py-3 text-right tabular-nums text-[#737373]">{r.scrap || "–"}</td>
+                      <td className="px-3 py-3 text-right tabular-nums text-[#737373]">{r.rejection || "–"}</td>
                       <td className="px-3 py-3 text-right font-semibold tabular-nums">{num.format(r.ok)}</td>
                       <td className="px-3 py-3 text-right tabular-nums text-[#737373]">{r.unit_kg == null ? "–" : r.unit_kg.toFixed(3)}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{dec.format(r.weight_kg)}</td>
@@ -572,6 +576,32 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
                   );
                 })}
               </tbody>
+              <tfoot className="sticky bottom-0 bg-[#fafafa] text-[13px] font-semibold">
+                <tr className="border-t border-[#e5e5e5]">
+                  <td className="px-5 py-2.5" />
+                  <td className="px-3 py-2.5">Total</td>
+                  <td colSpan={2} />
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.gross)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.repair)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.second)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.scrap)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.rejection)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{num.format(totals.ok)}</td>
+                  <td />
+                  <td className="px-3 py-2.5 text-right tabular-nums">{dec.format(totals.weight)}</td>
+                  <td />
+                </tr>
+                <tr className="text-xs font-medium text-[#737373]">
+                  <td className="px-5 pb-2.5" />
+                  <td className="px-3 pb-2.5">%</td>
+                  <td colSpan={2} />
+                  <td />
+                  {[totals.repair, totals.second, totals.scrap, totals.rejection].map((v, i) => (
+                    <td key={i} className="px-3 pb-2.5 text-right tabular-nums">{totals.gross > 0 ? ((v / totals.gross) * 100).toFixed(2) : "–"}</td>
+                  ))}
+                  <td colSpan={4} />
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}

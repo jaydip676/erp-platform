@@ -7,6 +7,7 @@ import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { isPackingPouch } from "@/lib/erp/units";
 import { ALL_SIZES, FIXED_PACKING_ITEMS, STORE_GROUPS, findFixedItem, isPerSizeItem, needsBrand, nextNumericCode } from "@/lib/erp/codes";
+import { audited } from "@/lib/audit";
 
 const bodySchema = z.object({
   quality_grade_id: z.number().int().nullable().optional(),
@@ -163,7 +164,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.packing.add");
     const body = bodySchema.parse(await req.json());
@@ -186,7 +187,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.packing.edit");
     const body = bodySchema.extend({ id: z.number().int() }).parse(await req.json());
@@ -210,7 +211,7 @@ export async function PATCH(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.packing.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -239,7 +240,7 @@ const ruleSchema = z.object({
  * Saves every packing rule of one item at once.
  * A rule is "these sizes, these brands, this qty per piece"; it is stored as one row per size and brand.
  */
-export async function PUT(req: Request) {
+async function handlePUT(req: Request) {
   try {
     await requirePerm(req, "masters.packing.edit");
     const body = z.object({ item_id: z.number().int(), rules: z.array(ruleSchema) }).parse(await req.json());
@@ -277,3 +278,7 @@ export async function PUT(req: Request) {
   }
 }
 
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);
+export const PUT = audited(handlePUT);

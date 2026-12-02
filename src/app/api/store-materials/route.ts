@@ -8,6 +8,7 @@ import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { postStorePurchase } from "@/lib/erp/transactions";
 import { STORE_GROUPS } from "@/lib/erp/codes";
+import { audited } from "@/lib/audit";
 
 /** Packing-store items of one Item Master group (?group=Store Item or Pouch Item) with their current stock. */
 export async function GET(req: Request) {
@@ -42,7 +43,7 @@ const receiptSchema = z.object({
   reference: z.string().optional(),
 });
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const user = await requirePerm(req, "materials.store.add", "materials.pouch.add");
     const body = receiptSchema.parse(await req.json());
@@ -56,3 +57,5 @@ export async function POST(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);

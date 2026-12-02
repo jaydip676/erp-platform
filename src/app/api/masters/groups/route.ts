@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { ApiError, jsonError } from "@/lib/api-route";
 import { CORE_GROUPS, STORE_GROUPS, nextNumericCode } from "@/lib/erp/codes";
 import { prisma } from "@/lib/prisma";
+import { audited } from "@/lib/audit";
 
 const bodySchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.groups.add");
     const body = bodySchema.parse(await req.json());
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.groups.edit");
     const body = bodySchema.extend({ id: z.number().int() }).parse(await req.json());
@@ -73,7 +74,7 @@ export async function PATCH(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.groups.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -90,3 +91,7 @@ export async function DELETE(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

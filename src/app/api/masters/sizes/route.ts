@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -35,7 +36,7 @@ const createSchema = z.object({
   valves: z.array(z.string().min(1)).optional().default([]),
 });
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.products.add");
     const body = createSchema.parse(await req.json());
@@ -56,3 +57,5 @@ export async function POST(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);

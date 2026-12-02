@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { materialSchema } from "@/lib/schemas";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.items.add");
     const body = materialSchema.parse(await req.json());
@@ -49,3 +50,5 @@ export async function POST(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);

@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -83,7 +84,7 @@ async function assertFromInventory(size: string, valve: string, bag: string) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.products.edit");
     const body = patchSchema.parse(await req.json());
@@ -152,7 +153,7 @@ const createSchema = z.object({
   ex_kg: z.number().min(0).default(0),
 });
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.products.add");
     const body = createSchema.parse(await req.json());
@@ -191,7 +192,7 @@ export async function POST(req: Request) {
 }
 
 /** Hides one product from the list (active = false). The row stays in the database. */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.products.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -205,3 +206,7 @@ export async function DELETE(req: Request) {
     bustMasters();
   }
 }
+
+export const PATCH = audited(handlePATCH);
+export const POST = audited(handlePOST);
+export const DELETE = audited(handleDELETE);

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { segmentForSize } from "@/lib/erp/segments";
 import { processSchema } from "@/lib/schemas";
 import { postProcess } from "@/lib/erp/transactions";
+import { audited } from "@/lib/audit";
 
 async function productIdForSize(size: string, valve = "", create = true, brand = "") {
   const item = await prisma.inventoryItem.findFirst({
@@ -27,7 +28,7 @@ async function productIdForSize(size: string, valve = "", create = true, brand =
   return created.id;
 }
 
-export async function POST(
+async function handlePOST(
   req: Request,
   ctx: { params: Promise<{ stage: string }> },
 ) {
@@ -65,3 +66,5 @@ export async function POST(
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);

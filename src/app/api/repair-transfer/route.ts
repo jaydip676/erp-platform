@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { assertEntryDate, assertVoucherRight } from "@/lib/erp/rights";
 import { listRepair, postRepairTransfer, repairSchema } from "@/lib/erp/repair";
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const u = await requirePerm(req, "rejections.repair.add");
     const body = repairSchema.parse(await req.json());
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     const u = await requireUser(req);
     const no = new URL(req.url).searchParams.get("no") ?? "";
@@ -40,3 +41,6 @@ export async function DELETE(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);
+export const DELETE = audited(handleDELETE);

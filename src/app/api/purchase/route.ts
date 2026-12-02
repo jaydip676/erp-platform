@@ -4,8 +4,9 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-route";
 import { purchaseSchema } from "@/lib/schemas";
 import { postPurchase } from "@/lib/erp/transactions";
+import { audited } from "@/lib/audit";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     const u = await requirePerm(req, "materials.raw.add");
     const body = purchaseSchema.parse(await req.json());
@@ -16,3 +17,5 @@ export async function POST(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);

@@ -4,8 +4,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { jsonError } from "@/lib/api-route";
 import { deleteFinalBatch } from "@/lib/erp/transactions";
+import { audited } from "@/lib/audit";
 
-export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function handleDELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser(req);
     const id = z.coerce.number().int().parse((await ctx.params).id);
@@ -15,3 +16,5 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
     return jsonError(e);
   }
 }
+
+export const DELETE = audited(handleDELETE);

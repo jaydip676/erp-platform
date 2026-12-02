@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { WIP_DEPARTMENTS } from "@/lib/erp/flow";
 
-const PRODUCTION_TYPES = ["EXTRUSION", "CURING", "INSPECTION", "PACKING"];
 
 export type PerformanceRow = {
   product_id: number;
@@ -51,32 +50,43 @@ function pack(rows: PerformanceRow[]) {
 const UNASSIGNED = "Unassigned";
 
 /** Product type of each size, from the Product list (Masters > Product list tabs). */
-async function productTypeLookup() {
+export async function productTypeLookup() {
   const items = await prisma.catalogItem.findMany({
     where: { active: true },
-    select: { size: true, valve: true, category: true },
+    select: { size: true, valve: true, category: true, weightKg: true },
     orderBy: [{ kind: "asc" }, { category: "asc" }, { srNo: "asc" }],
   });
   const norm = (x: string) => x.trim().toUpperCase();
   const bySizeValve = new Map<string, string>();
   const bySize = new Map<string, string>();
+  const kgBySizeValve = new Map<string, number>();
+  const kgBySize = new Map<string, number>();
   for (const c of items) {
     const sv = `${norm(c.size)}|${norm(c.valve)}`;
     if (!bySizeValve.has(sv)) bySizeValve.set(sv, c.category);
     if (!bySize.has(norm(c.size))) bySize.set(norm(c.size), c.category);
+    if (c.weightKg > 0) {
+      if (!kgBySizeValve.has(sv)) kgBySizeValve.set(sv, c.weightKg);
+      if (!kgBySize.has(norm(c.size))) kgBySize.set(norm(c.size), c.weightKg);
+    }
   }
-  return (size: string, valve: string) => bySizeValve.get(`${norm(size)}|${norm(valve)}`) ?? bySize.get(norm(size)) ?? UNASSIGNED;
+  return {
+    typeOf: (size: string, valve: string) => bySizeValve.get(`${norm(size)}|${norm(valve)}`) ?? bySize.get(norm(size)) ?? UNASSIGNED,
+    /** Kg per tube from the Product list. */
+    kgOf: (size: string, valve: string) => kgBySizeValve.get(`${norm(size)}|${norm(valve)}`) ?? kgBySize.get(norm(size)) ?? null,
+  };
 }
 
 async function rowsForRange(from: Date, to: Date): Promise<PerformanceRow[]> {
-  const typeOf = await productTypeLookup();
+  const { typeOf, kgOf } = await productTypeLookup();
   const [products, vouchers] = await Promise.all([
     prisma.product.findMany({ where: { active: true, brand: "" }, orderBy: [{ size: "asc" }, { valveType: "asc" }] }),
     prisma.voucher.findMany({
       where: {
         voucherDate: { gte: from, lte: to },
         productId: { not: null },
-        voucherType: { in: PRODUCTION_TYPES },
+        voucherType: "INSPECTION",
+        status: { not: "VOID" },
       },
     }),
   ]);
@@ -94,7 +104,7 @@ async function rowsForRange(from: Date, to: Date): Promise<PerformanceRow[]> {
       scrap: 0,
       rejection: 0,
       ok: 0,
-      unit_kg: p.unitWeightKg == null ? null : n(p.unitWeightKg),
+      unit_kg: p.unitWeightKg == null ? kgOf(p.size, p.valveType) : n(p.unitWeightKg),
       weight_kg: 0,
       yield_pct: null,
       valves_fitted: 0,
@@ -105,15 +115,16 @@ async function rowsForRange(from: Date, to: Date): Promise<PerformanceRow[]> {
     if (!v.productId) continue;
     const row = byProduct.get(v.productId);
     if (!row) continue;
+    // Total production is what went through inspection: OK + Repair + Second + Scrap.
     row.repair += v.repairQty;
     row.second += v.secondQty;
     row.scrap += v.scrapQty;
-    if (v.voucherType === "EXTRUSION") row.gross += n(v.outputQty);
+    row.ok += n(v.outputQty);
   }
 
   for (const row of byProduct.values()) {
     row.rejection = row.repair + row.second + row.scrap;
-    row.ok = Math.max(0, row.gross - row.rejection);
+    row.gross = row.ok + row.rejection;
     row.weight_kg = row.unit_kg == null ? 0 : Number((row.ok * row.unit_kg).toFixed(3));
     row.yield_pct = row.gross > 0 ? (row.ok / row.gross) * 100 : null;
     if (row.valves_fitted === 0 && row.ok > 0) row.valves_fitted = row.ok;

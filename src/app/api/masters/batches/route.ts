@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { ApiError, jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { formulaTag } from "@/lib/erp/codes";
+import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
@@ -103,7 +104,7 @@ const createSchema = z.object({
   })).min(1),
 });
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.batches.add");
     const body = createSchema.parse(await req.json());
@@ -165,7 +166,7 @@ export async function POST(req: Request) {
 }
 
 /** Removes a saved formula from the list. Posted batches are not affected. */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.batches.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -183,7 +184,7 @@ export async function DELETE(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.batches.edit");
     const body = createSchema.extend({ id: z.number().int() }).parse(await req.json());
@@ -246,3 +247,7 @@ export async function PATCH(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);
+export const DELETE = audited(handleDELETE);
+export const PATCH = audited(handlePATCH);

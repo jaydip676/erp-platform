@@ -12,6 +12,7 @@ export const PAGE_TITLES: Record<string, string> = {
   "/masters": "Masters",
   "/users": "Users & Permissions",
   "/settings": "Settings",
+  "/activity": "Activity Log",
 };
 const WIDE = ["/dashboard", "/masters"];
 

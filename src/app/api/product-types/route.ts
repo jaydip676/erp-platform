@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { ApiError, jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
+import { audited } from "@/lib/audit";
 
 /** Types every plant starts with. Matched case-insensitively, so existing CAR RADIAL / MOTOR CYCLE rows are reused. */
 const DEFAULT_TYPES = ["Bicycle Tubes", "Car Radial", "Motor Cycle", "OTR"];
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "masters.products.add");
     const { name } = nameSchema.parse(await req.json());
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
 }
 
 /** Renames a type. Its products move to the new name with it. */
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "masters.products.edit");
     const body = z.object({ id: z.number().int(), name: z.string().trim().min(1).max(80) }).parse(await req.json());
@@ -85,7 +86,7 @@ export async function PATCH(req: Request) {
 }
 
 /** Removes a type and hides its products. Both are soft-deleted (active = false). */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "masters.products.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -102,3 +103,7 @@ export async function DELETE(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

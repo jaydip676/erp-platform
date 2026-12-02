@@ -6,6 +6,7 @@ import { ApiError, jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/access";
 import { normalizePermissions } from "@/lib/permissions";
+import { audited } from "@/lib/audit";
 
 type Row = {
   id: number;
@@ -59,7 +60,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requireAdmin(req);
     const body = z
@@ -91,7 +92,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     const me = await requireAdmin(req);
     const body = z
@@ -133,7 +134,7 @@ export async function PATCH(req: Request) {
  * Deletes a user. Their past vouchers keep their name, so the row stays but is hidden,
  * can never sign in, and the User ID becomes free to use again.
  */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     const me = await requireAdmin(req);
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -151,3 +152,7 @@ export async function DELETE(req: Request) {
     return jsonError(e);
   }
 }
+
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

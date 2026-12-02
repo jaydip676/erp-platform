@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { stockSnapshot } from "@/lib/erp/stock";
-import { getPerformance } from "@/lib/erp/performance";
+import { getPerformance, productTypeLookup } from "@/lib/erp/performance";
 import { getPlant } from "@/lib/erp/plant";
 import { STORE_GROUPS } from "@/lib/erp/codes";
 
@@ -61,10 +61,10 @@ async function dailySeries(from: Date, to: Date): Promise<DaySeries[]> {
         status: { not: "VOID" },
       },
     }),
-    prisma.product.findMany({ select: { id: true, unitWeightKg: true } }),
+    prisma.product.findMany({ select: { id: true, size: true, valveType: true, unitWeightKg: true } }),
   ]);
-  const unit = new Map(products.map((p) => [p.id, p.unitWeightKg == null ? 0 : n(p.unitWeightKg)]));
-  const perProduct = new Map<string, { gross: number; rej: number; productId: number; date: string }>();
+  const { kgOf } = await productTypeLookup();
+  const unit = new Map(products.map((p) => [p.id, p.unitWeightKg == null ? (kgOf(p.size, p.valveType) ?? 0) : n(p.unitWeightKg)]));
 
   for (const v of vouchers) {
     const date = iso(v.voucherDate);
@@ -79,22 +79,15 @@ async function dailySeries(from: Date, to: Date): Promise<DaySeries[]> {
       day.repair += v.repairQty;
       day.second += v.secondQty;
       day.scrap += v.scrapQty;
-      if (v.voucherType === "EXTRUSION") day.gross += n(v.outputQty);
       if (v.voucherType === "PACKING") day.packed += Math.max(0, n(v.outputQty) - rej);
-      const key = `${date}|${v.productId}`;
-      const slot = perProduct.get(key) ?? { gross: 0, rej: 0, productId: v.productId, date };
-      slot.rej += rej;
-      if (v.voucherType === "EXTRUSION") slot.gross += n(v.outputQty);
-      perProduct.set(key, slot);
+      // Same rule as the performance report: production is what went through inspection.
+      if (v.voucherType === "INSPECTION") {
+        const ok = n(v.outputQty);
+        day.gross += ok + rej;
+        day.ok += ok;
+        day.weight_kg += ok * (unit.get(v.productId) ?? 0);
+      }
     }
-  }
-  // Same rule as the performance report: OK = gross - rejections, per size, never below zero.
-  for (const slot of perProduct.values()) {
-    const day = byDate.get(slot.date);
-    if (!day) continue;
-    const ok = Math.max(0, slot.gross - slot.rej);
-    day.ok += ok;
-    day.weight_kg += ok * (unit.get(slot.productId) ?? 0);
   }
   return [...byDate.values()].map((d) => ({ ...d, rejection: d.repair + d.second + d.scrap, weight_kg: Number(d.weight_kg.toFixed(3)) }));
 }

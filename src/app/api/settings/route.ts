@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { ApiError, jsonError } from "@/lib/api-route";
 import { requireAdmin } from "@/lib/access";
 import { SETTINGS, getSetting, setSetting, type SettingKey } from "@/lib/erp/settings";
+import { audited } from "@/lib/audit";
 
 async function all() {
   const out: Record<string, { value: boolean; updated_at: string | null; updated_by: string | null }> = {};
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
 }
 
 /** PATCH { key, value }. Admins only: every setting lives on the admin Settings page. */
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     const raw = await req.json();
     // Older screens send { packing_auto_deduction: true|false }.
@@ -47,3 +48,5 @@ export async function PATCH(req: Request) {
     return jsonError(e);
   }
 }
+
+export const PATCH = audited(handlePATCH);

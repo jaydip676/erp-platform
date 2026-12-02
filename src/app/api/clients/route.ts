@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
+import { audited } from "@/lib/audit";
 
 const body = z.object({
   name: z.string().trim().min(1, "Enter the client name.").max(120),
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   try {
     await requirePerm(req, "dispatch.clients.add");
     const b = body.parse(await req.json());
@@ -44,7 +45,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     await requirePerm(req, "dispatch.clients.edit");
     const b = body.extend({ id: z.number().int() }).parse(await req.json());
@@ -59,7 +60,7 @@ export async function PATCH(req: Request) {
 }
 
 /** A client with past dispatches is kept in the history; it just stops showing in the list. */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     await requirePerm(req, "dispatch.clients.delete");
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
@@ -71,3 +72,7 @@ export async function DELETE(req: Request) {
     bustMasters();
   }
 }
+
+export const POST = audited(handlePOST);
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

@@ -8,6 +8,7 @@ import { jsonError, parseISODate } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { deleteVoucher, editVoucher, voucherEditSchema } from "@/lib/erp/voucher-admin";
 import { ITEM_TYPE_NAME, VOUCHER_TYPE_NAME, itemNamer } from "@/lib/erp/labels";
+import { audited } from "@/lib/audit";
 
 /**
  * The Vouchers page sees everything. Other pages list only their own voucher types
@@ -75,7 +76,8 @@ export async function GET(req: Request) {
       });
     }
 
-    const where: Prisma.VoucherWhereInput = {};
+    // Deleted (void) vouchers are not listed.
+    const where: Prisma.VoucherWhereInput = { status: { not: "VOID" } };
     const types = (p.get("type") ?? "").split(",").map((t) => t.trim()).filter(Boolean);
     if (types.length) where.voucherType = { in: types };
     const from = p.get("from");
@@ -176,7 +178,7 @@ export async function GET(req: Request) {
 
 
 /** Edit a voucher (see editVoucher for what each type allows). Needs Edit on its section, and both dates in the user's window. */
-export async function PATCH(req: Request) {
+async function handlePATCH(req: Request) {
   try {
     const user = await requireUser(req);
     const body = voucherEditSchema.parse(await req.json());
@@ -189,7 +191,7 @@ export async function PATCH(req: Request) {
 }
 
 /** Delete a voucher, ?no=VOUCHER-NO. Needs Delete on its section, and its date in the user's window. */
-export async function DELETE(req: Request) {
+async function handleDELETE(req: Request) {
   try {
     const user = await requireUser(req);
     const no = new URL(req.url).searchParams.get("no") ?? "";
@@ -199,3 +201,6 @@ export async function DELETE(req: Request) {
     return jsonError(e);
   }
 }
+
+export const PATCH = audited(handlePATCH);
+export const DELETE = audited(handleDELETE);

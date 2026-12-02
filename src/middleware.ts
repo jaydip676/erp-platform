@@ -16,6 +16,7 @@ const PROTECTED = [
   "/masters",
   "/users",
   "/settings",
+  "/activity",
 ];
 
 export function middleware(request: NextRequest) {
@@ -37,6 +38,7 @@ export const config = {
     "/dashboard/:path*",
     "/users/:path*",
     "/settings/:path*",
+    "/activity/:path*",
     "/materials/:path*",
     "/mixing/:path*",
     "/process/:path*",

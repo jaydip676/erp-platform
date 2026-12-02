@@ -1,0 +1,5 @@
+const fs=require("fs");const {Client}=require("pg");
+const env=fs.readFileSync(".env","utf8").match(/^DATABASE_URL=["']?([^"'\n]+)/m)[1];
+(async()=>{const c=new Client({connectionString:env,ssl:{rejectUnauthorized:false}});await c.connect();
+const r=await c.query(`select count(*) n, coalesce(sum(output_qty),0) ok, coalesce(sum(repair_qty),0) rep, coalesce(sum(second_qty),0) sec, coalesce(sum(scrap_qty),0) scr from vouchers where voucher_type='INSPECTION' and status<>'VOID' and voucher_date between '2026-11-03' and '2026-12-02'`);
+console.log(r.rows[0]);await c.end();})().catch(e=>console.log("ERR",e.message));
