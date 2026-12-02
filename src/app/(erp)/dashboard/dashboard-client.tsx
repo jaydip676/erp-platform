@@ -63,6 +63,7 @@ type Plant = {
   master_count: number;
   final_count: number;
   batches: { batch_no: string; batch_type: string; available_kg: number; status: string }[];
+  batch_groups: { group: string; batch_type: string; batches: number; available_kg: number }[];
   purchase_kg: number;
   purchase_count: number;
   fg_pcs: number;
@@ -87,6 +88,7 @@ type Overview = {
   series: Day[];
   plant: Plant;
   store: { id: number; name: string; group: string; unit: string; stock: number }[];
+  valve_stock: { id: number; name: string; group: string; unit: string; stock: number }[];
 };
 
 type Preset = "today" | "7d" | "30d" | "month" | "custom";
@@ -415,24 +417,31 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
       </section>
 
       {/* Batches, store, activity */}
-      <section className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-        <Card title="Ready compound batches" sub={`${pl.master_count} master · ${pl.final_count} final`} href={link("/mixing")} action="Mixing">
-          {pl.batches.length === 0 ? (
+      <section className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <Card title="Ready compound batches" sub={`${pl.master_count} master · ${pl.final_count} final batches, combined by formula`} href={link("/mixing")} action="Mixing">
+          {pl.batch_groups.length === 0 ? (
             <Empty text="No ready batch. Post a master mix, then a final batch." />
           ) : (
-            <ul className="space-y-2">
-              {pl.batches.slice(0, 8).map((b) => (
-                <li key={b.batch_no} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${b.batch_type === "MASTER" ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800"}`}>{b.batch_type === "MASTER" ? "MASTER" : "FINAL"}</span>
-                    <span className="min-w-0 leading-tight">
-                      <span className="block truncate font-medium" title={b.batch_no}>{b.batch_no.replace(/-\d{6}-\d{4}$/, "")}</span>
-                      <span className="block text-xs text-[#a3a3a3]">{/\d{6}-\d{4}$/.exec(b.batch_no)?.[0] ?? ""}</span>
-                    </span>
-                  </span>
-                  <span className="shrink-0 whitespace-nowrap tabular-nums text-[#737373]">{kgf.format(b.available_kg)} kg</span>
-                </li>
-              ))}
+            <ul className="space-y-2.5">
+              {pl.batch_groups.slice(0, 8).map((g) => {
+                const top = pl.batch_groups[0].available_kg || 1;
+                const master = g.batch_type === "MASTER";
+                return (
+                  <li key={`${g.batch_type}|${g.group}`} className="rounded-lg bg-[#fafafa] p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${master ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800"}`}>{master ? "MASTER" : "FINAL"}</span>
+                        <span className="truncate text-sm font-semibold" title={g.group}>{g.group}</span>
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{kgf.format(g.available_kg)} <span className="text-xs font-normal text-[#737373]">kg</span></span>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#ececec]">
+                      <div className="h-full rounded-full" style={{ width: `${Math.max(4, (g.available_kg / top) * 100)}%`, background: master ? "#7c3aed" : "#0ea5e9" }} />
+                    </div>
+                    <div className="mt-1.5 text-xs text-[#737373]">{g.batches} batch{g.batches === 1 ? "" : "es"} available</div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
@@ -452,28 +461,14 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             </ul>
           )}
         </Card>
-        <Card title="Latest vouchers" sub="Most recent postings" href={link("/vouchers")} action="Register">
-          {pl.recent.length === 0 ? (
-            <Empty text="Nothing posted yet." />
+        <Card title="Valve stock" sub="Lowest stock first. Pressing uses one valve per tube." href={link("/stock")} action="Open store">
+          {data.valve_stock.length === 0 ? (
+            <Empty text="No valves found in the Store Items." />
           ) : (
-            <ul className="space-y-2">
-              {pl.recent.map((v) => (
-                <li key={v.voucher_no} className="flex items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0">
-                    <b className="font-medium">{v.voucher_no}</b>
-                    <span className="block truncate text-xs text-[#a3a3a3]">{v.type.replaceAll("_", " ")} · {pretty(v.date)}</span>
-                  </span>
-                  <span className="tabular-nums text-[#737373]">{v.output ? `${num.format(v.output)} out` : v.input ? `${num.format(v.input)} in` : "—"}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {pl.activity.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#f0f0f0] pt-3">
-              {pl.activity.map((a) => (
-                <span key={a.type} className="rounded-md bg-[#f5f5f5] px-2 py-1 text-xs text-[#404040]">{a.type.replaceAll("_", " ").toLowerCase()} <b>{a.count}</b></span>
-              ))}
-            </div>
+            <HBars
+              rows={data.valve_stock.slice(0, 9).map((v) => ({ label: v.name, value: Math.max(v.stock, 0), color: v.stock <= 0 ? COLORS.bad : COLORS.ink, note: v.stock < 0 ? "negative" : undefined }))}
+              fmt={(v) => `${num.format(v)} ${data.valve_stock[0]?.unit || "PCS"}`}
+            />
           )}
         </Card>
       </section>

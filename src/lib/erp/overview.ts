@@ -93,12 +93,15 @@ async function dailySeries(from: Date, to: Date): Promise<DaySeries[]> {
 }
 
 export async function getOverview(from: Date, to: Date) {
-  const [perf, plant, series, snapshot, storeItems] = await Promise.all([
+  const [perf, plant, series, snapshot, storeItems, sizeValves, catalogValves, productValves] = await Promise.all([
     getPerformance(from, to),
     getPlant(from, to),
     dailySeries(from, to),
     stockSnapshot(prisma),
     prisma.inventoryItem.findMany({ where: { active: true, group: { in: STORE_GROUPS } } }),
+    prisma.sizeValve.findMany({ select: { valve: true } }),
+    prisma.catalogItem.findMany({ where: { active: true, valve: { not: "" } }, select: { valve: true } }),
+    prisma.product.findMany({ where: { active: true }, select: { valveType: true } }),
   ]);
 
   const storeBalance = new Map<number, number>();
@@ -115,5 +118,10 @@ export async function getOverview(from: Date, to: Date) {
     }))
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
 
-  return { ...perf, series, plant, store };
+  // Valves are the Store Items named as a valve on the size master, product list or products.
+  const key = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const valveKeys = new Set([...sizeValves.map((v) => v.valve), ...catalogValves.map((v) => v.valve), ...productValves.map((v) => v.valveType)].filter(Boolean).map(key));
+  const valves = store.filter((i) => valveKeys.has(key(i.name)));
+
+  return { ...perf, series, plant, store, valve_stock: valves };
 }

@@ -1,3 +1,4 @@
+import { finalGroup, masterGroup } from "@/lib/erp/codes";
 import { prisma } from "@/lib/prisma";
 import { stockSnapshot } from "@/lib/erp/stock";
 
@@ -11,7 +12,6 @@ export async function getPlant(from: Date, to: Date) {
     prisma.batch.findMany({
       where: { status: "READY", availableKg: { gt: 0 } },
       orderBy: { id: "desc" },
-      take: 12,
     }),
     prisma.voucher.findMany({
       where: { voucherType: "PURCHASE", status: { not: "VOID" }, voucherDate: { gte: from, lte: to } },
@@ -101,7 +101,20 @@ export async function getPlant(from: Date, to: Date) {
     final_kg: finalKg,
     master_count: master.length,
     final_count: final.length,
-    batches: batches.map((b) => ({
+    // Same groups as the Mixing page: one card per formula, all its ready batches combined.
+    batch_groups: (() => {
+      const map = new Map<string, { group: string; batch_type: string; batches: number; available_kg: number }>();
+      for (const b of batches) {
+        const group = b.batchType === "MASTER" ? masterGroup(b.batchNo) : finalGroup(b.batchNo);
+        const key = `${b.batchType}|${group}`;
+        const g = map.get(key) ?? { group, batch_type: b.batchType, batches: 0, available_kg: 0 };
+        g.batches += 1;
+        g.available_kg += n(b.availableKg);
+        map.set(key, g);
+      }
+      return [...map.values()].map((g) => ({ ...g, available_kg: Number(g.available_kg.toFixed(3)) })).sort((a, b) => b.available_kg - a.available_kg);
+    })(),
+    batches: batches.slice(0, 12).map((b) => ({
       batch_no: b.batchNo,
       batch_type: b.batchType,
       available_kg: n(b.availableKg),
