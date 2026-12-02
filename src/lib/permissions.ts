@@ -155,6 +155,7 @@ export const VOUCHER_SECTION: Record<string, string | string[]> = {
   TRANSFER: "stock.transfer",
   REPAIR: "rejections.repair",
   ISSUE: ["materials.issue", "materials.pouchissue"],
+  DEFECTIVE_GREEN: "process.curing",
   PLANT_OPEN: "masters.opening",
   OPENING: "masters.opening",
   DISPATCH: DISPATCH_KINDS.map((d) => `dispatch.${d}`),

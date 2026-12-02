@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
 import { allowedConsumedKg, maxConsumedKg } from "@/lib/erp/extrusion-limit";
 import { finalGroup } from "@/lib/erp/codes";
+import { DefectiveGreen } from "@/app/(erp)/process/defective-green";
 
 type Product = { id: number; size: string; valve_type: string; unit_weight_kg: number | null };
 type Batch = { id: number; batch_no: string; available_kg: number };
@@ -495,6 +496,10 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
         {result && <Banner ok={result.ok} onClose={() => setResult(null)}>{result.text}</Banner>}
       </div>
     )}
+
+      {stage === "curing" && canAdd && (
+        <DefectiveGreen sizes={sizes} canEdit={canEdit} canDelete={canDelete} onPosted={() => setPosted((n) => n + 1)} />
+      )}
 
       <div className="erp-panel">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

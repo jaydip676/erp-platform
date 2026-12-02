@@ -15,6 +15,7 @@ export const VOUCHER_TYPE_NAME: Record<string, string> = {
   TRANSFER: "Stock transfer",
   REPAIR: "Repair transfer",
   ISSUE: "Valve issue to plant",
+  DEFECTIVE_GREEN: "Defective green tubes",
   PLANT_OPEN: "Plant valve opening stock",
   DISPATCH: "Dispatch",
 };

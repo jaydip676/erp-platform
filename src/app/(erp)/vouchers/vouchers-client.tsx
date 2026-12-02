@@ -43,6 +43,7 @@ const TYPES: [string, string][] = [
   ["PURCHASE", "Raw material receipt"],
   ["STORE_PURCHASE", "Store receipt"],
   ["ISSUE", "Valve issue to plant"],
+  ["DEFECTIVE_GREEN", "Defective green tubes"],
   ["PLANT_OPEN", "Plant valve opening stock"],
   ["MASTER_BATCH", "Master batch"],
   ["FINAL_BATCH", "Final batch"],

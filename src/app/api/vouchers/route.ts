@@ -21,6 +21,7 @@ const TYPE_PERMS: Record<string, string[]> = {
   FINAL_BATCH: ["mixing.final.view"],
   EXTRUSION: ["process.extrusion.view"],
   CURING: ["process.curing.view"],
+  DEFECTIVE_GREEN: ["process.curing.view"],
   INSPECTION: ["process.inspection.view"],
   PACKING: ["process.packing.view"],
   OPENING: ["masters.opening.view"],
