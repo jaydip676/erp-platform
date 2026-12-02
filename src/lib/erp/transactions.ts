@@ -314,9 +314,6 @@ export async function postProcess(
     throw new ApiError(`Only ${body.input_qty} PCS are available. ${totalRej > 0 ? "OK, Repair, Second and Scrap together" : "The PCS entered"} cannot be more than that.`);
   }
   if (stage === "extrusion" && body.consumed_kg <= 0) throw new ApiError("Enter the actual KG consumed.");
-  if (stage === "extrusion" && revertKg > body.consumed_kg + 0.0005) {
-    throw new ApiError("Revert KG cannot be more than the actual KG consumed.");
-  }
   let maxKg: number | null = null;
   // Admin → Settings can switch the KG limit off; then any Actual KG consumed is accepted.
   if (stage === "extrusion" && (await getSetting("extrusion_kg_limit")).value) {
@@ -360,6 +357,11 @@ export async function postProcess(
         const give = Math.min(rest, d.kg);
         if (give > 0) back.set(d.id, give);
         rest -= give;
+      }
+      // Rework can be any KG. What is more than was used goes back to the last batch drawn, so nothing is lost.
+      if (rest > 0.0005) {
+        const last = drawn[drawn.length - 1];
+        back.set(last.id, r4((back.get(last.id) ?? 0) + rest));
       }
       for (const d of drawn) {
         const b = pool.find((x) => x.id === d.id)!;
@@ -452,6 +454,21 @@ export async function postProcess(
         packingUsed.push({ name: line.item.name, qty: need, unit: line.item.unit });
       }
     }
+    // Step 2 (Press): every pressed tube uses one valve, taken from the Store Item with the valve's name.
+    // Stock is allowed to go below zero, so a late receipt never blocks the press.
+    let valveMissing: string | null = null;
+    if (stage === "curing" && body.output_qty > 0 && prod.valveType) {
+      const valveItem = await tx.inventoryItem.findFirst({
+        where: { group: { in: STORE_GROUPS }, active: true, name: { equals: prod.valveType.trim(), mode: "insensitive" } },
+      });
+      if (valveItem) {
+        const store = await deptByCode("STORE");
+        await addLedger(tx, v.id, "STORE", valveItem.id, store.id, { qtyOut: body.output_qty, unit: valveItem.unit || "PCS" });
+        packingUsed.push({ name: valveItem.name, qty: body.output_qty, unit: valveItem.unit || "PCS" });
+      } else {
+        valveMissing = prod.valveType;
+      }
+    }
     const rejectParts = [
       ["REPAIR", repairQty],
       ["SECOND", secondQty],
@@ -482,6 +499,7 @@ export async function postProcess(
       max_kg: maxKg,
       target_department: flow.target,
       packing_used: packingUsed,
+      valve_missing: valveMissing,
       auto_deduction: autoDeduct,
     };
   });

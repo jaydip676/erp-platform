@@ -194,7 +194,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
   const [postProcessOnce, postProcessBusy] = useSubmit(postProcess);
   async function postProcess() {
     try {
-      const d = await api<{ voucher_no: string; good_qty: number; rejection_qty: number; target_department: string; packing_used?: { name: string; qty: number; unit: string }[]; auto_deduction?: boolean }>(
+      const d = await api<{ voucher_no: string; good_qty: number; rejection_qty: number; target_department: string; packing_used?: { name: string; qty: number; unit: string }[]; valve_missing?: string | null; auto_deduction?: boolean }>(
         `/api/process/${stage}`,
         {
           method: "POST",
@@ -222,7 +222,8 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
       const reverted = stage === "extrusion" && revertKg > 0 ? `. Reworked ${revertKg} KG back to the final batch` : "";
       const rej = d.rejection_qty ? `, ${d.rejection_qty} PCS rejected` : "";
       const off = stage === "packing" && d.auto_deduction === false ? ". Auto deduction is off, so no packing items were deducted" : "";
-      setResult({ ok: true, text: `${d.voucher_no} posted: ${d.good_qty} PCS moved to ${d.target_department}${rej}${reverted}${used ? `. Deducted ${used}` : ""}${off}.` });
+      const noValve = d.valve_missing ? `. No Store Item named ${d.valve_missing}, so no valve was deducted` : "";
+      setResult({ ok: true, text: `${d.voucher_no} posted: ${d.good_qty} PCS moved to ${d.target_department}${rej}${reverted}${used ? `. Deducted ${used}` : ""}${off}${noValve}.` });
       setPosted((n) => n + 1);
       setNotes("");
       setFinalWeight("");

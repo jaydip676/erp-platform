@@ -50,10 +50,17 @@ export async function reverseVoucherTx(tx: Tx, user: Pick<User, "username">, vou
     }
   }
   const batchRows = new Map<number, Awaited<ReturnType<typeof tx.batch.findUnique>>>();
+  // Only these vouchers make a batch. On any other voucher (an extrusion with more rework than KG used)
+  // a net gain is just KG put back into a batch that already exists.
+  const makesBatch = ["MASTER_BATCH", "FINAL_BATCH", "OPENING"].includes(v.voucherType);
   for (const b of batches) {
     const row = await tx.batch.findUnique({ where: { id: b.id } });
     batchRows.set(b.id, row);
-    if (b.delta > 0.0000001) {
+    if (b.delta > 0.0000001 && !makesBatch) {
+      if (row && Number(row.availableKg) - b.delta < -0.0005) {
+        throw new ApiError(`${row.batchNo} has only ${Number(Number(row.availableKg).toFixed(3))} KG left of the ${Number(b.delta.toFixed(3))} KG this voucher added. It has already been used, so ${voucherNo} cannot be changed.`, 409);
+      }
+    } else if (b.delta > 0.0000001) {
       // This voucher made the batch: it can go only while nothing has been taken from it.
       if (!row || row.status === "DELETED") continue;
       const children = await tx.batch.count({ where: { parentBatchId: row.id, status: { not: "DELETED" } } });
@@ -69,7 +76,7 @@ export async function reverseVoucherTx(tx: Tx, user: Pick<User, "username">, vou
   for (const b of batches) {
     const row = batchRows.get(b.id);
     if (!row || row.status === "DELETED") continue;
-    if (b.delta > 0.0000001) {
+    if (b.delta > 0.0000001 && makesBatch) {
       await tx.batch.update({ where: { id: row.id }, data: { status: "DELETED", availableKg: 0, parentBatchId: null } });
     } else if (Math.abs(b.delta) > 0.0000001) {
       // KG that this voucher took from the batch go back to it.
