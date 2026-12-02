@@ -8,6 +8,7 @@ import { Busy } from "@/components/spinner";
 import { useDateLimits } from "@/components/entry-window";
 import { VoucherAdminActions } from "@/components/voucher-admin";
 import { Tabs } from "@/components/tabs";
+import { IssueDialog, IssueList, type Issue } from "@/app/(erp)/materials/valve-issues";
 import { todayISO } from "@/lib/dates";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
@@ -16,7 +17,7 @@ import { Banner } from "@/components/banner";
 import { showDate } from "@/lib/dates";
 
 type Tab = "RAW" | "STORE" | "POUCH";
-type Item = { id: number; code: string; name: string; unit: string; stock: number };
+type Item = { id: number; code: string; name: string; unit: string; stock: number; is_valve?: boolean; plant?: number };
 type Receipt = { voucher_no: string; type_code: string; date: string; items: string; quantity: string; qty: number | null; notes: string | null; status: string };
 type RawMaterial = { id: number; code: string; name: string; stock_kg: number };
 
@@ -50,6 +51,8 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [itemsReady, setItemsReady] = useState(false);
   const [receiptsReady, setReceiptsReady] = useState(false);
+  const [issueDialog, setIssueDialog] = useState<Issue | "new" | null>(null);
+  const [issueKey, setIssueKey] = useState(0);
 
   const load = useCallback(async () => {
     const [r, s, p] = await Promise.all([
@@ -85,6 +88,11 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
     setReceiptsReady(false);
     loadReceipts(tab);
   }, [tab, loadReceipts]);
+
+  const canIssue = admin || perms.includes("materials.issue.add");
+  const canUndoIssue = admin || perms.includes("materials.issue.delete");
+  const canEditIssue = admin || perms.includes("materials.issue.edit");
+  const valves = store.filter((i) => i.is_valve);
 
   const right = (a: "add" | "edit" | "delete") => admin || perms.includes(`materials.${tab.toLowerCase()}.${a}`);
   const canAdd = right("add");
@@ -189,17 +197,48 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
         </Modal>
       )}
 
+      {canIssue && issueDialog && (
+        <IssueDialog
+          valves={valves}
+          editing={issueDialog === "new" ? null : issueDialog}
+          onClose={() => setIssueDialog(null)}
+          onDone={(m) => {
+            setIssueDialog(null);
+            setMsg(m);
+            setIssueKey((k) => k + 1);
+            load().catch(() => undefined);
+          }}
+        />
+      )}
+
       <div className="erp-panel">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="m-0 text-lg font-semibold">{tab === "RAW" ? "Raw Material Stock" : tab === "POUCH" ? "Pouch Material Stock" : "Store Material Stock"}</h2>
-          {canAdd ? <AddButton label="New receipt" onClick={() => { setMsg(null); setReceiving(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
+          <div className="flex flex-wrap items-center gap-2">
+            {tab === "STORE" && canIssue && valves.length > 0 && <button type="button" className="erp-btn erp-btn-secondary mt-0" onClick={() => { setMsg(null); setIssueDialog("new"); }}>Issue to plant</button>}
+            {canAdd ? <AddButton label="New receipt" onClick={() => { setMsg(null); setReceiving(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
+          </div>
         </div>
         {tab === "RAW" ? (
           <DataTable loading={!itemsReady} head={["Code", "Material", "Stock KG"]} rows={raw.map((m) => [m.code, m.name, m.stock])} />
         ) : (
-          <DataTable loading={!itemsReady} head={["Code", "Material", "Unit", "Stock"]} rows={items.map((m) => [m.code, m.name, m.unit, m.stock])} />
+          <DataTable
+            loading={!itemsReady}
+            head={tab === "STORE" && valves.length > 0 ? ["Code", "Material", "Unit", "In Store", "In Plant", "Total"] : ["Code", "Material", "Unit", "Stock"]}
+            rows={items.map((m) => (tab === "STORE" && valves.length > 0 ? [m.code, m.name, m.unit, m.stock, m.is_valve ? (m.plant ?? 0) : "–", m.stock + (m.is_valve ? (m.plant ?? 0) : 0)] : [m.code, m.name, m.unit, m.stock]))}
+          />
         )}
       </div>
+      {tab === "STORE" && valves.length > 0 && (canIssue || canEditIssue || canUndoIssue || admin || perms.includes("materials.issue.view")) && (
+        <IssueList
+          reloadKey={issueKey}
+          canEdit={canEditIssue}
+          canDelete={canUndoIssue}
+          onEdit={(i) => { setMsg(null); setIssueDialog(i); }}
+          onResult={setMsg}
+          onChanged={() => { setIssueKey((k) => k + 1); load().catch(() => undefined); }}
+        />
+      )}
       <div className="erp-panel mt-4">
         <h2 className="mb-1 text-lg font-semibold">Recent receipts</h2>
         <p className="erp-hint">The last receipts posted for {tab === "RAW" ? "raw materials" : tab === "POUCH" ? "pouch materials" : "store materials"}.</p>

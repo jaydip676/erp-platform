@@ -88,7 +88,7 @@ type Overview = {
   series: Day[];
   plant: Plant;
   store: { id: number; name: string; group: string; unit: string; stock: number }[];
-  valve_stock: { id: number; name: string; group: string; unit: string; stock: number }[];
+  valve_stock: { id: number; name: string; group: string; unit: string; stock: number; store: number; plant: number }[];
 };
 
 type Preset = "today" | "7d" | "30d" | "month" | "custom";
@@ -461,14 +461,31 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             </ul>
           )}
         </Card>
-        <Card title="Valve stock" sub="Lowest stock first. Pressing uses one valve per tube." href={link("/stock")} action="Open store">
+        <Card title="Valve stock" sub="Store and Plant. Pressing uses the Plant stock." href={link("/materials")} action="Issue">
           {data.valve_stock.length === 0 ? (
             <Empty text="No valves found in the Store Items." />
           ) : (
-            <HBars
-              rows={data.valve_stock.slice(0, 9).map((v) => ({ label: v.name, value: Math.max(v.stock, 0), color: v.stock <= 0 ? COLORS.bad : COLORS.ink, note: v.stock < 0 ? "negative" : undefined }))}
-              fmt={(v) => `${num.format(v)} ${data.valve_stock[0]?.unit || "PCS"}`}
-            />
+            <>
+              <ul className="space-y-2.5">
+                {data.valve_stock.slice(0, 9).map((v) => {
+                  const max = Math.max(...data.valve_stock.map((x) => x.store + Math.max(x.plant, 0)), 1);
+                  return (
+                    <li key={v.id} className="grid grid-cols-[minmax(70px,28%)_1fr_auto] items-center gap-3 text-sm">
+                      <span className="truncate font-medium" title={v.name}>{v.name}</span>
+                      <span className="flex h-2.5 overflow-hidden rounded-full bg-[#f2f2f2]">
+                        <span style={{ width: `${(Math.max(v.store, 0) / max) * 100}%`, background: COLORS.ink }} />
+                        <span style={{ width: `${(Math.max(v.plant, 0) / max) * 100}%`, background: v.plant <= 0 ? COLORS.bad : COLORS.amber }} />
+                      </span>
+                      <span className="min-w-[96px] text-right tabular-nums text-[#737373]">{num.format(v.store)} <span className="text-[#a3a3a3]">+</span> <span className={v.plant <= 0 ? "text-rose-700" : ""}>{num.format(v.plant)}</span></span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="mt-3 flex items-center gap-4 border-t border-[#f0f0f0] pt-3 text-xs text-[#737373]">
+                <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: COLORS.ink }} />Store {num.format(data.valve_stock.reduce((t, v) => t + v.store, 0))}</span>
+                <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-full" style={{ background: COLORS.amber }} />Plant {num.format(data.valve_stock.reduce((t, v) => t + v.plant, 0))}</span>
+              </div>
+            </>
           )}
         </Card>
       </section>

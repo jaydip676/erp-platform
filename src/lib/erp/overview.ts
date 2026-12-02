@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { stockSnapshot } from "@/lib/erp/stock";
 import { getPerformance, productTypeLookup } from "@/lib/erp/performance";
+import { valveItems } from "@/lib/erp/valves";
 import { getPlant } from "@/lib/erp/plant";
 import { STORE_GROUPS } from "@/lib/erp/codes";
 
@@ -93,15 +94,12 @@ async function dailySeries(from: Date, to: Date): Promise<DaySeries[]> {
 }
 
 export async function getOverview(from: Date, to: Date) {
-  const [perf, plant, series, snapshot, storeItems, sizeValves, catalogValves, productValves] = await Promise.all([
+  const [perf, plant, series, snapshot, storeItems] = await Promise.all([
     getPerformance(from, to),
     getPlant(from, to),
     dailySeries(from, to),
     stockSnapshot(prisma),
     prisma.inventoryItem.findMany({ where: { active: true, group: { in: STORE_GROUPS } } }),
-    prisma.sizeValve.findMany({ select: { valve: true } }),
-    prisma.catalogItem.findMany({ where: { active: true, valve: { not: "" } }, select: { valve: true } }),
-    prisma.product.findMany({ where: { active: true }, select: { valveType: true } }),
   ]);
 
   const storeBalance = new Map<number, number>();
@@ -118,10 +116,20 @@ export async function getOverview(from: Date, to: Date) {
     }))
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
 
-  // Valves are the Store Items named as a valve on the size master, product list or products.
-  const key = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const valveKeys = new Set([...sizeValves.map((v) => v.valve), ...catalogValves.map((v) => v.valve), ...productValves.map((v) => v.valveType)].filter(Boolean).map(key));
-  const valves = store.filter((i) => valveKeys.has(key(i.name)));
+  // Valves: Store Items named as a valve. Store and Plant are separate stocks.
+  const valveSet = new Set((await valveItems(prisma)).map((v) => v.id));
+  const plantStock = new Map<number, number>();
+  const storeStock = new Map<number, number>();
+  for (const row of snapshot) {
+    if (row.itemType !== "STORE" || !valveSet.has(row.itemId)) continue;
+    const m = row.department === "PLANT" ? plantStock : storeStock;
+    m.set(row.itemId, (m.get(row.itemId) ?? 0) + row.balance);
+  }
+  const valves = store
+    .filter((i) => valveSet.has(i.id))
+    .map((i) => ({ ...i, store: Number((storeStock.get(i.id) ?? 0).toFixed(3)), plant: Number((plantStock.get(i.id) ?? 0).toFixed(3)) }))
+    .map((i) => ({ ...i, stock: Number((i.store + i.plant).toFixed(3)) }))
+    .sort((x, y) => x.stock - y.stock || x.name.localeCompare(y.name));
 
   return { ...perf, series, plant, store, valve_stock: valves };
 }

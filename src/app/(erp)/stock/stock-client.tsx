@@ -16,7 +16,7 @@ type Row = {
 
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 // Show departments in the order material flows through the plant.
-const ORDER = ["RAW", "STORE", "MASTER", "FINAL", "EXTRUSION", "CURED", "QC", "FG"];
+const ORDER = ["RAW", "STORE", "PLANT", "MASTER", "FINAL", "EXTRUSION", "CURED", "QC", "FG"];
 
 function totals(rows: Row[]) {
   const byUnit = new Map<string, number>();

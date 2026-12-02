@@ -20,6 +20,7 @@ export const DEPARTMENTS: readonly (readonly [string, string])[] = [
   ["QC", "Quality Approved (Unpacked)"],
   ["FG", "Finished Goods"],
   ["STORE", "Packing Store"],
+  ["PLANT", "Plant (Valves)"],
 ];
 
 /** Departments that actually hold product PCS after a posted voucher. */

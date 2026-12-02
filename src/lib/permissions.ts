@@ -23,6 +23,8 @@ export const PERMISSION_PAGES: PermPage[] = [
     items: [
       { base: "materials.raw", label: "Raw Material", actions: VED },
       { base: "materials.store", label: "Store Material", actions: VED },
+      // Moving valves from the Store to the Plant, where Step 2 uses them.
+      { base: "materials.issue", label: "Issue Valves to Plant", actions: VED },
       { base: "materials.pouch", label: "Pouch Material", actions: VED },
     ],
   },
@@ -151,6 +153,8 @@ export const VOUCHER_SECTION: Record<string, string | string[]> = {
   PACKING: "process.packing",
   TRANSFER: "stock.transfer",
   REPAIR: "rejections.repair",
+  ISSUE: "materials.issue",
+  PLANT_OPEN: "masters.opening",
   OPENING: "masters.opening",
   DISPATCH: DISPATCH_KINDS.map((d) => `dispatch.${d}`),
 };

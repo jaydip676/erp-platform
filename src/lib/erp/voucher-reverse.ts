@@ -40,7 +40,7 @@ export async function reverseVoucherTx(tx: Tx, user: Pick<User, "username">, vou
     const have =
       n.itemType === "PRODUCT" ? await productBalance(tx, n.itemId, n.departmentId)
       : n.itemType === "RAW" ? await rawMaterialBalance(tx, n.itemId)
-      : n.itemType === "STORE" ? await storeItemBalance(tx, n.itemId)
+      : n.itemType === "STORE" ? await storeItemBalance(tx, n.itemId, n.departmentId)
       : Number.POSITIVE_INFINITY;
     if (have + 0.0001 < n.delta) {
       throw new ApiError(

@@ -123,7 +123,7 @@ export async function postDispatch(user: User, body: z.infer<typeof dispatchSche
       for (const [id, qty] of storeQty) {
         const it = storeItems.find((x) => x.id === id);
         if (!it) throw new ApiError("Store item not found.", 404);
-        const bal = await storeItemBalance(tx, id);
+        const bal = await storeItemBalance(tx, id, storeDept.id);
         if (bal + 0.0005 < qty) throw new ApiError(`Only ${Number(bal.toFixed(3))} ${it.unit || "PCS"} of ${it.name} are in stock.`);
       }
 

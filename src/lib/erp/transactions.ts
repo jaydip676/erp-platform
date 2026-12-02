@@ -454,7 +454,7 @@ export async function postProcess(
         packingUsed.push({ name: line.item.name, qty: need, unit: line.item.unit });
       }
     }
-    // Step 2 (Press): every pressed tube uses one valve, taken from the Store Item with the valve's name.
+    // Step 2 (Press): every pressed tube uses one valve, taken from the Plant stock of the Store Item with the valve's name.
     // Stock is allowed to go below zero, so a late receipt never blocks the press.
     let valveMissing: string | null = null;
     if (stage === "curing" && body.output_qty > 0 && prod.valveType) {
@@ -462,8 +462,9 @@ export async function postProcess(
         where: { group: { in: STORE_GROUPS }, active: true, name: { equals: prod.valveType.trim(), mode: "insensitive" } },
       });
       if (valveItem) {
-        const store = await deptByCode("STORE");
-        await addLedger(tx, v.id, "STORE", valveItem.id, store.id, { qtyOut: body.output_qty, unit: valveItem.unit || "PCS" });
+        // Valves are used from the Plant stock (issued from the Store on Store Material).
+        const plant = await deptByCode("PLANT");
+        await addLedger(tx, v.id, "STORE", valveItem.id, plant.id, { qtyOut: body.output_qty, unit: valveItem.unit || "PCS" });
         packingUsed.push({ name: valveItem.name, qty: body.output_qty, unit: valveItem.unit || "PCS" });
       } else {
         valveMissing = prod.valveType;

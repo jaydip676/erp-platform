@@ -9,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { postStorePurchase } from "@/lib/erp/transactions";
 import { STORE_GROUPS } from "@/lib/erp/codes";
 import { audited } from "@/lib/audit";
+import { deptByCode } from "@/lib/erp/transactions";
+import { valveItems } from "@/lib/erp/valves";
 
 /** Packing-store items of one Item Master group (?group=Store Item or Pouch Item) with their current stock. */
 export async function GET(req: Request) {
@@ -16,19 +18,29 @@ export async function GET(req: Request) {
     await requireUser(req);
     const group = new URL(req.url).searchParams.get("group") || "Store Item";
     if (!STORE_GROUPS.includes(group)) throw new Error("Unknown store group");
-    const [items, ledger] = await Promise.all([
+    const [items, ledger, plantDept, valves] = await Promise.all([
       prisma.inventoryItem.findMany({ where: { group, active: true }, orderBy: { code: "asc" } }),
       prisma.stockLedger.groupBy({
-        by: ["itemId"],
+        by: ["itemId", "departmentId"],
         where: { itemType: "STORE" },
         _sum: { qtyIn: true, qtyOut: true },
       }),
+      deptByCode("PLANT"),
+      valveItems(prisma),
     ]);
-    const balance = new Map(ledger.map((r) => [r.itemId, Number(r._sum.qtyIn ?? 0) - Number(r._sum.qtyOut ?? 0)]));
+    const net = (r: { _sum: { qtyIn: unknown; qtyOut: unknown } }) => Number(r._sum.qtyIn ?? 0) - Number(r._sum.qtyOut ?? 0);
+    // "stock" is what is in the Store; valves issued to the Plant are counted separately.
+    const balance = new Map<number, number>();
+    const plant = new Map<number, number>();
+    for (const r of ledger) {
+      const m = r.departmentId === plantDept.id ? plant : balance;
+      m.set(r.itemId, (m.get(r.itemId) ?? 0) + net(r));
+    }
+    const valveIds = new Set(valves.map((v) => v.id));
     const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
     return NextResponse.json(
       items
-        .map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number((balance.get(i.id) ?? 0).toFixed(4)) }))
+        .map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number((balance.get(i.id) ?? 0).toFixed(4)), is_valve: valveIds.has(i.id), plant: Number((plant.get(i.id) ?? 0).toFixed(4)) }))
         .sort((a, b) => natural(a.code, b.code)),
     );
   } catch (e) {

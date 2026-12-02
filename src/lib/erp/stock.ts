@@ -26,10 +26,11 @@ export async function rawMaterialBalance(db: Db, materialId: number) {
   return Number(s?.qtyIn ?? 0) - Number(s?.qtyOut ?? 0);
 }
 
-export async function storeItemBalance(db: Db, itemId: number) {
+/** Store item balance: in every department, or only in one when departmentId is given (Store or Plant). */
+export async function storeItemBalance(db: Db, itemId: number, departmentId?: number) {
   const rows = await db.stockLedger.groupBy({
     by: ["itemId"],
-    where: { itemType: "STORE", itemId },
+    where: { itemType: "STORE", itemId, ...(departmentId ? { departmentId } : {}) },
     _sum: { qtyIn: true, qtyOut: true },
   });
   const s = rows[0]?._sum;

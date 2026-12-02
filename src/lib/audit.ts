@@ -11,6 +11,7 @@ const SCREENS: [string, string][] = [
   ["purchase", "Inward material"],
   ["materials", "Inward material"],
   ["store-materials", "Store material receipt"],
+  ["valve-issue", "Valve issue to plant"],
   ["master-batch", "Master batch"],
   ["final-batch", "Final batch"],
   ["process/", "Production"],

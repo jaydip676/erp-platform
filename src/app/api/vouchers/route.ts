@@ -26,6 +26,8 @@ const TYPE_PERMS: Record<string, string[]> = {
   OPENING: ["masters.opening.view"],
   TRANSFER: ["stock.transfer.view"],
   REPAIR: ["rejections.repair.view"],
+  ISSUE: ["materials.issue.view"],
+  PLANT_OPEN: ["masters.opening.view"],
 };
 function assertVoucherAccess(user: Parameters<typeof can>[0], type: string | null) {
   if (can(user, "vouchers.view")) return;
