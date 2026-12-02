@@ -240,7 +240,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
     { label: "Second", value: k.second, color: COLORS.amber },
     { label: "Scrap", value: k.scrap, color: COLORS.bad },
   ];
-  const segColors = [COLORS.ink, COLORS.ok, COLORS.amber, COLORS.sky];
+  const segColors = [COLORS.ink, COLORS.ok, COLORS.amber, COLORS.sky, COLORS.axis];
   const totals = filtered.reduce((t, r) => ({ gross: t.gross + r.gross, ok: t.ok + r.ok, rejection: t.rejection + r.rejection, weight: t.weight + r.weight_kg }), { gross: 0, ok: 0, rejection: 0, weight: 0 });
 
   return (
@@ -328,7 +328,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             </ul>
           )}
         </Card>
-        <Card title="Product mix" sub="OK pieces by vehicle segment">
+        <Card title="Product mix" sub="OK pieces by product type">
           {k.ok_pcs === 0 ? (
             <Empty text="No production posted in this period." />
           ) : (
@@ -533,7 +533,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
                 <tr className="border-b border-[#ececec] text-left text-[11px] uppercase tracking-wide text-[#a3a3a3]">
                   <th className="px-5 py-2.5 font-medium">Size</th>
                   <th className="px-3 py-2.5 font-medium">Valve</th>
-                  <th className="px-3 py-2.5 font-medium">Segment</th>
+                  <th className="px-3 py-2.5 font-medium">Type</th>
                   <th className="px-3 py-2.5 text-right font-medium">Gross</th>
                   <th className="px-3 py-2.5 text-right font-medium">Repair</th>
                   <th className="px-3 py-2.5 text-right font-medium">Second</th>

@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { WIP_DEPARTMENTS } from "@/lib/erp/flow";
-import { SEGMENT_ORDER, segmentForSize } from "@/lib/erp/segments";
 
 const PRODUCTION_TYPES = ["EXTRUSION", "CURING", "INSPECTION", "PACKING"];
 
@@ -49,7 +48,28 @@ function pack(rows: PerformanceRow[]) {
   };
 }
 
+const UNASSIGNED = "Unassigned";
+
+/** Product type of each size, from the Product list (Masters > Product list tabs). */
+async function productTypeLookup() {
+  const items = await prisma.catalogItem.findMany({
+    where: { active: true },
+    select: { size: true, valve: true, category: true },
+    orderBy: [{ kind: "asc" }, { category: "asc" }, { srNo: "asc" }],
+  });
+  const norm = (x: string) => x.trim().toUpperCase();
+  const bySizeValve = new Map<string, string>();
+  const bySize = new Map<string, string>();
+  for (const c of items) {
+    const sv = `${norm(c.size)}|${norm(c.valve)}`;
+    if (!bySizeValve.has(sv)) bySizeValve.set(sv, c.category);
+    if (!bySize.has(norm(c.size))) bySize.set(norm(c.size), c.category);
+  }
+  return (size: string, valve: string) => bySizeValve.get(`${norm(size)}|${norm(valve)}`) ?? bySize.get(norm(size)) ?? UNASSIGNED;
+}
+
 async function rowsForRange(from: Date, to: Date): Promise<PerformanceRow[]> {
+  const typeOf = await productTypeLookup();
   const [products, vouchers] = await Promise.all([
     prisma.product.findMany({ where: { active: true, brand: "" }, orderBy: [{ size: "asc" }, { valveType: "asc" }] }),
     prisma.voucher.findMany({
@@ -67,7 +87,7 @@ async function rowsForRange(from: Date, to: Date): Promise<PerformanceRow[]> {
       product_id: p.id,
       size: p.size,
       valve: p.valveType,
-      segment: p.segment || segmentForSize(p.size),
+      segment: typeOf(p.size, p.valveType),
       gross: 0,
       repair: 0,
       second: 0,
@@ -121,7 +141,9 @@ export async function getPerformance(from: Date, to: Date) {
 
   const top = [...rows].filter((r) => r.ok > 0).sort((a, b) => b.ok - a.ok || b.weight_kg - a.weight_kg).slice(0, 8);
 
-  const segments = SEGMENT_ORDER.map((name) => {
+  const typeNames = (await prisma.productType.findMany({ where: { active: true }, orderBy: { id: "asc" }, select: { name: true } })).map((t) => t.name);
+  if (rows.some((r) => r.segment === UNASSIGNED && r.ok > 0)) typeNames.push(UNASSIGNED);
+  const segments = typeNames.map((name) => {
     const ok_pcs = rows.filter((r) => r.segment === name).reduce((s, r) => s + r.ok, 0);
     return { name, ok_pcs, share: kpis.ok_pcs > 0 ? (ok_pcs / kpis.ok_pcs) * 100 : 0 };
   });
