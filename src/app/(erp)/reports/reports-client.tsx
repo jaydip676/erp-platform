@@ -9,7 +9,7 @@ import { Banner } from "@/components/banner";
 
 type Day = {
   date: string;
-  vouchers: number;
+  store_received: number;
   raw_received_kg: number;
   master_kg: number;
   final_kg: number;
@@ -18,14 +18,17 @@ type Day = {
   rework_kg: number;
   pressed: number;
   inspected: number;
+  ok_tubes: number;
   repair: number;
   second: number;
   scrap: number;
   packed: number;
+  dispatch: number;
 };
 type Key = Exclude<keyof Day, "date">;
 
 const COLS: { key: Key; label: string; kg?: boolean; tone?: string }[] = [
+  { key: "store_received", label: "Store received PCS" },
   { key: "raw_received_kg", label: "Raw received KG", kg: true },
   { key: "master_kg", label: "Master KG", kg: true },
   { key: "final_kg", label: "Final KG", kg: true },
@@ -34,11 +37,12 @@ const COLS: { key: Key; label: string; kg?: boolean; tone?: string }[] = [
   { key: "rework_kg", label: "Rework KG", kg: true },
   { key: "pressed", label: "Pressed" },
   { key: "inspected", label: "Inspected" },
+  { key: "ok_tubes", label: "OK tubes" },
   { key: "repair", label: "Repair", tone: "text-sky-700" },
   { key: "second", label: "Second", tone: "text-amber-700" },
   { key: "scrap", label: "Scrap", tone: "text-rose-700" },
   { key: "packed", label: "Packed (FG)" },
-  { key: "vouchers", label: "Vouchers" },
+  { key: "dispatch", label: "Dispatch" },
 ];
 
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
