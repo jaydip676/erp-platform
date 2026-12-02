@@ -14,9 +14,9 @@ export async function getPlant(from: Date, to: Date) {
       take: 12,
     }),
     prisma.voucher.findMany({
-      where: { voucherType: "PURCHASE", voucherDate: { gte: from, lte: to } },
+      where: { voucherType: "PURCHASE", status: { not: "VOID" }, voucherDate: { gte: from, lte: to } },
     }),
-    prisma.voucher.findMany({ orderBy: { id: "desc" }, take: 8 }),
+    prisma.voucher.findMany({ where: { status: { not: "VOID" } }, orderBy: { id: "desc" }, take: 8 }),
     prisma.rejection.findMany({
       // Opening stock rejects and repair transfers are not new production rejections of the period.
       where: { rejectionDate: { gte: from, lte: to }, voucher: { status: { not: "VOID" }, voucherType: { notIn: ["OPENING", "REPAIR"] } } },
@@ -26,7 +26,7 @@ export async function getPlant(from: Date, to: Date) {
     stockSnapshot(prisma),
     prisma.voucher.groupBy({
       by: ["voucherType"],
-      where: { voucherDate: { gte: from, lte: to } },
+      where: { status: { not: "VOID" }, voucherDate: { gte: from, lte: to } },
       _count: { _all: true },
     }),
   ]);
