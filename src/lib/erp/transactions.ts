@@ -9,7 +9,7 @@ import { allowedConsumedKg, maxConsumedKg } from "@/lib/erp/extrusion-limit";
 import { getSetting } from "@/lib/erp/settings";
 import type { User } from "@prisma/client";
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
-import { STORE_GROUPS, drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
+import { STORE_GROUPS, drawInOrder, finalGroup, formulaTag, masterGroup, MANUAL_TAG } from "@/lib/erp/codes";
 import { assertFinalLink } from "@/lib/erp/final-link";
 
 type Tx = Prisma.TransactionClient;
@@ -127,8 +127,8 @@ export async function postMasterBatch(
   const raw = await deptByCode("RAW");
   const master = await deptByCode("MASTER");
 
-  // Batch number: MB-<formula>-<YYMMDD>-<0001>. A manual mix uses MN as the formula part.
-  let tag = "MN";
+  // Batch number: MB-<formula>-<YYMMDD>-<0001>. A manual mix uses Sample as the formula part.
+  let tag: string = MANUAL_TAG;
   if (body.formula_id) {
     const recipe = await prisma.recipe.findUnique({ where: { id: body.formula_id } });
     if (!recipe) throw new ApiError("Formula not found", 404);
@@ -143,10 +143,13 @@ export async function postMasterBatch(
 
     const need = new Map<number, number>();
     for (const i of body.items) need.set(i.material_id, (need.get(i.material_id) ?? 0) + i.kg);
+    const rawNegative = (await getSetting("raw_allow_negative")).value;
     for (const [materialId, kg] of need) {
       const m = await tx.rawMaterial.findUnique({ where: { id: materialId } });
+      if (!m) throw new ApiError(`Raw material stock insufficient: ${materialId}`);
+      if (rawNegative) continue;
       const bal = await rawMaterialBalance(tx, materialId);
-      if (!m || bal + 0.0005 < kg) throw new ApiError(`Raw material stock insufficient: ${m?.code ?? materialId}`);
+      if (bal + 0.0005 < kg) throw new ApiError(`Raw material stock insufficient: ${m?.code ?? materialId}`);
     }
 
     const b = await tx.batch.create({
@@ -192,7 +195,7 @@ export async function postFinalBatch(
   const total = r4(body.master_kg + add);
   const voucherDate = parseISODate(body.date);
   // Batch number: FB-<final formula>-<master group>-<YYMMDD>-<0001>, e.g. FB-V2-MB-MASTERV2-261123-0001.
-  let finalTag = "MN";
+  let finalTag: string = MANUAL_TAG;
   if (body.formula_id) {
     const recipe = await prisma.recipe.findUnique({ where: { id: body.formula_id } });
     if (!recipe) throw new ApiError("Formula not found", 404);
@@ -215,7 +218,9 @@ export async function postFinalBatch(
 
     const need = new Map<number, number>();
     for (const i of body.additional_items) need.set(i.material_id, (need.get(i.material_id) ?? 0) + i.kg);
+    const rawNegative = (await getSetting("raw_allow_negative")).value;
     for (const [materialId, kg] of need) {
+      if (rawNegative) continue;
       const bal = await rawMaterialBalance(tx, materialId);
       if (bal + 0.0005 < kg) throw new ApiError(`Additional material stock insufficient: ${materialId}`);
     }

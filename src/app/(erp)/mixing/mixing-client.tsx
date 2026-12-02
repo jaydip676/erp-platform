@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/confirm";
 import { todayISO } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
-import { drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
+import { defectiveLast, isManualTag, drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
 
 type Material = { id: number; code: string; name: string; stock_kg: number };
 type Batch = { id: number; batch_no: string; available_kg: number; total_kg: number; date?: string; from?: string | null };
@@ -37,7 +37,7 @@ type Formula = {
 const kgText = (n: number) => Number(n.toFixed(4)).toLocaleString("en-IN", { maximumFractionDigits: 4 });
 
 /** Checks every material line. Stock is compared against the combined KG when a material repeats. */
-function checkLines(lines: Line[], materials: Material[], allowBlank: boolean, times = 1) {
+function checkLines(lines: Line[], materials: Material[], allowBlank: boolean, times = 1, allowNegative = false) {
   const totals = new Map<number, number>();
   for (const l of lines) {
     const kg = Number(l.kg);
@@ -51,7 +51,7 @@ function checkLines(lines: Line[], materials: Material[], allowBlank: boolean, t
     const kg = Number(l.kg);
     if (!Number.isFinite(kg) || kg <= 0) return "KG must be more than 0.";
     const total = totals.get(l.material_id) ?? 0;
-    if (total > m.stock_kg + 0.0005) return `Short by ${kgText(total - m.stock_kg)} KG`;
+    if (!allowNegative && total > m.stock_kg + 0.0005) return `Short by ${kgText(total - m.stock_kg)} KG`;
     return "";
   });
   const used = lines.filter((l) => l.kg.trim() !== "" && Number(l.kg) > 0).length;
@@ -174,6 +174,11 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const dateOk = useDateAllowed();
   const may = (t: "master" | "final", a: "add" | "edit" | "delete") => perms.includes(`mixing.${t}.${a}`);
   const [materials, setMaterials] = useState<Material[]>([]);
+  // Admin setting: raw materials may go below zero when mixing.
+  const [rawNegative, setRawNegative] = useState(false);
+  useEffect(() => {
+    api<{ raw_allow_negative?: { value: boolean } }>("/api/settings").then((r) => setRawNegative(!!r.raw_allow_negative?.value)).catch(() => undefined);
+  }, []);
   const [masters, setMasters] = useState<Batch[]>([]);
   const [ready, setReady] = useState(false);
   const [finals, setFinals] = useState<Batch[]>([]);
@@ -284,7 +289,7 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
     // Master batches made without a formula (or from a formula that no longer exists) are used with a manual final formula.
     for (const g of groups) {
       if (seen.has(g.group)) continue;
-      opts.push({ group: g.group, label: g.group === "MB-MN" ? "Manual master batches" : `${g.group} (no formula)`, kg: g.available_kg, linked: true, manual: true });
+      opts.push({ group: g.group, label: isManualTag(g.group.replace(/^MB-/, "")) ? "Manual master batches" : `${g.group} (no formula)`, kg: g.available_kg, linked: true, manual: true });
     }
     return opts;
   }, [formulas, groups]);
@@ -377,7 +382,7 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
 
   const qtyNum = Number(batchQty);
   const qtyOk = Number.isInteger(qtyNum) && qtyNum >= 1 && qtyNum <= 50;
-  const masterCheck = checkLines(masterLines, materials, false, qtyOk ? qtyNum : 1);
+  const masterCheck = checkLines(masterLines, materials, false, qtyOk ? qtyNum : 1, rawNegative);
   const masterIssues: string[] = [];
   if (masterLines.length === 0 || masterCheck.used === 0) masterIssues.push("Add at least one material with KG.");
   if (masterCheck.short > 0) masterIssues.push(`${masterCheck.short} material${masterCheck.short === 1 ? " is" : "s are"} short on stock. Receive stock in Inward Material first.`);
@@ -389,7 +394,7 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const fqOk = Number.isInteger(fqNum) && fqNum >= 1 && fqNum <= 50;
   const finalTimes = fqOk ? fqNum : 1;
   const finalExtra = finalLines.reduce((sum, l) => sum + (Number(l.kg) > 0 ? Number(l.kg) : 0), 0);
-  const finalCheck = checkLines(finalLines, materials, true, finalTimes);
+  const finalCheck = checkLines(finalLines, materials, true, finalTimes, rawNegative);
   const finalIssues: string[] = [];
   // The master KG per batch is set on the final formula in Batch Master (60 when no formula is chosen).
   const masterKgNum = finalFormulas.find((f) => f.id === finalFormulaId)?.master_kg ?? 60;
@@ -669,7 +674,7 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
         <p className="erp-hint">All final batches. Batches made just now are marked New. A batch can be deleted until production uses it.</p>
         {finals.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-2">
-            {[...new Set(finals.map((b) => finalGroup(b.batch_no)))].map((g) => {
+            {[...new Set(finals.map((b) => finalGroup(b.batch_no)))].sort(defectiveLast).map((g) => {
               const rows = finals.filter((b) => finalGroup(b.batch_no) === g);
               const kg = Number(rows.reduce((sum, b) => sum + b.available_kg, 0).toFixed(3));
               return (

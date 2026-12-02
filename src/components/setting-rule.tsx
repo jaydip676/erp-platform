@@ -5,7 +5,7 @@ import { api, ApiClientError } from "@/lib/client-api";
 import { useConfirm } from "@/components/confirm";
 
 type Setting = { value: boolean; updated_at: string | null; updated_by: string | null };
-export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit" | "valve_plant_negative";
+export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit" | "valve_plant_negative" | "raw_allow_negative";
 
 type Rule = {
   title: string;
@@ -96,6 +96,26 @@ export const RULES: Record<RuleKey, Rule> = {
     },
     tag: "Admin",
     group: "Production · Step 2 Press",
+  },
+  raw_allow_negative: {
+    title: "Raw material negative stock",
+    onLabel: "Allowed",
+    offLabel: "Not allowed",
+    onText: "Allowed: Master and Final batch mixing can use raw materials below zero stock. Receive stock to bring them back up.",
+    offText: "Not allowed: mixing stops when a raw material is short in stock.",
+    warnWhen: true,
+    confirmOn: {
+      title: "Allow negative stock for Raw Materials?",
+      body: "Master and Final batches will post even when a raw material is short, and its stock can go below zero.",
+      confirm: "Allow Negative Stock",
+    },
+    confirmOff: {
+      title: "Stop negative stock for Raw Materials?",
+      body: "Mixing will stop again when a raw material is short. Materials already below zero stay negative until stock is received.",
+      confirm: "Stop Negative Stock",
+    },
+    tag: "Admin",
+    group: "Inward Material · Raw material stock",
   },
 };
 

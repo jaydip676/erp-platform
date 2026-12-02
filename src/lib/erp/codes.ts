@@ -65,6 +65,9 @@ export function finalGroup(batchNo: string) {
   return batchNo.replace(/-\d{6}-\d{4}$/, "");
 }
 
+/** Sort order for batch groups: the FB-DEFECTIVE (recovered compound) group always comes last. */
+export const defectiveLast = (a: string, b: string) => Number(a === "FB-DEFECTIVE") - Number(b === "FB-DEFECTIVE");
+
 /** Takes KG from batches in the order given, using up each before the next. */
 export function drawInOrder<T extends { available_kg: number }>(batches: T[], kg: number) {
   const out: { batch: T; kg: number }[] = [];
@@ -88,9 +91,14 @@ export function needsBrand(item: { name: string; group: string }, isPouchName: (
 /** Groups the plant logic depends on by name. They cannot be deleted. */
 export const CORE_GROUPS = ["Raw Material", "Finished Goods", "Store Item"];
 
-/** The formula part of a batch number: "MASTER V2" -> MASTERV2. A manual mix is MN. */
+/** The formula part of a batch made without a formula (MB-Sample-..., FB-Sample-...). Older batches used MN. */
+export const MANUAL_TAG = "Sample";
+/** True for the formula part of a manual mix, new (Sample) or old (MN). */
+export const isManualTag = (tag: string) => tag === MANUAL_TAG || tag === "MN";
+
+/** The formula part of a batch number: "MASTER V2" -> MASTERV2. A manual mix is Sample. */
 export function formulaTag(recipe: { name: string | null; code: string }) {
-  return (recipe.name || recipe.code).toUpperCase().replace(/[^A-Z0-9]+/g, "") || "MN";
+  return (recipe.name || recipe.code).toUpperCase().replace(/[^A-Z0-9]+/g, "") || MANUAL_TAG;
 }
 
 /**

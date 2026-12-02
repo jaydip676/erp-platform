@@ -67,6 +67,9 @@ export function Select({ value, onChange, children, className = "erp-input", dis
   const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean; maxH: number } | null>(null);
   const [mobile, setMobile] = useState(false);
   const [heading, setHeading] = useState("");
+  // Phone sheet with a search box: its height is fixed when it opens, so the keyboard never shrinks it.
+  const [sheetH, setSheetH] = useState(0);
+  const [kb, setKb] = useState(0);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -93,7 +96,10 @@ export function Select({ value, onChange, children, className = "erp-input", dis
 
   function show() {
     if (disabled || options.length === 0) return;
-    setMobile(window.matchMedia("(max-width: 639px)").matches);
+    const phone = window.matchMedia("(max-width: 639px)").matches;
+    setMobile(phone);
+    setSheetH(phone ? Math.round(window.innerHeight * 0.56) : 0);
+    setKb(0);
     // Sheet title on phones: the field's label ("Size", "Valve"…), from the <label> around the box.
     const lab = trigger.current?.closest("label");
     const own = lab ? [...lab.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? "").join(" ").trim() : "";
@@ -141,6 +147,19 @@ export function Select({ value, onChange, children, className = "erp-input", dis
       document.removeEventListener("touchstart", onDown);
     };
   }, [open]);
+  // On a phone the keyboard covers the bottom of the page: lift the sheet to sit just above it, at the same size.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!open || !mobile || !vv) return;
+    const update = () => setKb(Math.max(0, Math.round(window.innerHeight - (vv.offsetTop + vv.height))));
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [open, mobile]);
   // Keep the highlighted option in view, and put the cursor in the search box on desktop.
   useEffect(() => {
     if (!open) return;
@@ -184,7 +203,7 @@ export function Select({ value, onChange, children, className = "erp-input", dis
   }
 
   const list = (
-    <div role="listbox" id={listId} aria-label={ariaLabel} className="overflow-y-auto overscroll-contain p-1" style={mobile ? undefined : { maxHeight: (pos?.maxH ?? 320) - (options.length >= SEARCH_FROM ? 52 : 0) }}>
+    <div role="listbox" id={listId} aria-label={ariaLabel} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 sm:flex-none" style={mobile ? undefined : { maxHeight: (pos?.maxH ?? 320) - (options.length >= SEARCH_FROM ? 52 : 0) }}>
       {shown.length === 0 && <div className="px-3 py-6 text-center text-sm text-[#a3a3a3]">No match</div>}
       {shown.map((it, i) =>
         it.kind === "group" ? (
@@ -256,9 +275,9 @@ export function Select({ value, onChange, children, className = "erp-input", dis
       {open &&
         createPortal(
           mobile ? (
-            <div className="fixed inset-0 z-[80] flex items-end bg-[#0a0a0a]/45" onMouseDown={(e) => e.target === e.currentTarget && close(false)}>
+            <div className="fixed inset-0 z-[80] flex items-end bg-[#0a0a0a]/45" style={{ paddingBottom: kb }} onMouseDown={(e) => e.target === e.currentTarget && close(false)}>
               <ScrollLock />
-              <div ref={panel} className="erp-sheet flex max-h-[75dvh] w-full flex-col rounded-t-2xl bg-white pb-[max(8px,env(safe-area-inset-bottom))] shadow-2xl" onKeyDown={onKey}>
+              <div ref={panel} className={`erp-sheet flex w-full flex-col rounded-t-2xl bg-white pb-[max(8px,env(safe-area-inset-bottom))] shadow-2xl ${options.length >= SEARCH_FROM ? "" : "max-h-[75dvh]"}`} style={options.length >= SEARCH_FROM && sheetH ? { height: sheetH } : undefined} onKeyDown={onKey}>
                 <div className="flex items-center justify-between px-4 pb-1 pt-3">
                   <span className="text-sm font-semibold text-[#0a0a0a]">{heading || "Choose"}</span>
                   <button type="button" onClick={() => close()} className="grid h-9 w-9 place-items-center rounded-md text-[#737373] active:bg-[#f4f4f5]" aria-label="Close">

@@ -16,7 +16,7 @@ import { Banner } from "@/components/banner";
 import { Tabs } from "@/components/tabs";
 import { useConfirm } from "@/components/confirm";
 import { showDate, todayISO } from "@/lib/dates";
-import { masterGroup } from "@/lib/erp/codes";
+import { MANUAL_TAG, masterGroup } from "@/lib/erp/codes";
 
 type Material = { id: number; code: string; name: string };
 type InvItem = { id: number; name: string; group: string; unit: string };
@@ -54,7 +54,7 @@ const num = (s: string | undefined) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 const fmt = (n: number) => Number(n.toFixed(3)).toLocaleString("en-IN");
-const tagOf = (f: Formula) => (f.name || f.code).toUpperCase().replace(/[^A-Z0-9]+/g, "") || "MN";
+const tagOf = (f: Formula) => (f.name || f.code).toUpperCase().replace(/[^A-Z0-9]+/g, "") || MANUAL_TAG;
 const stampOf = (iso: string) => iso.slice(2).replaceAll("-", "");
 
 export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin }: { isAdmin: boolean; canDelete?: boolean; canEdit?: boolean }) {
@@ -171,7 +171,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
     return m?.final_recipe_id ?? "";
   };
   const groupOptions = useMemo(
-    () => [...new Set([...masterFormulas.map((f) => `MB-${tagOf(f)}`), ...masterGroups, "MB-MN"])],
+    () => [...new Set([...masterFormulas.map((f) => `MB-${tagOf(f)}`), ...masterGroups, `MB-${MANUAL_TAG}`])],
     [masterFormulas, masterGroups],
   );
 
@@ -416,7 +416,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
               )}
               {rows.map((r) => {
                 const f = list.find((x) => x.id === r.formula_id);
-                const tag = f ? tagOf(f) : "MN";
+                const tag = f ? tagOf(f) : MANUAL_TAG;
                 const prefix = kind === "master" ? `MB-${tag}` : `FB-${tag}-${r.master_group || "MB-?"}`;
                 const count = Math.max(1, Math.round(num(r.count) || 1));
                 return (

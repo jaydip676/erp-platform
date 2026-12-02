@@ -1,4 +1,4 @@
-import { finalGroup, masterGroup } from "@/lib/erp/codes";
+import { defectiveLast, finalGroup, masterGroup } from "@/lib/erp/codes";
 import { prisma } from "@/lib/prisma";
 import { stockSnapshot } from "@/lib/erp/stock";
 
@@ -112,7 +112,7 @@ export async function getPlant(from: Date, to: Date) {
         g.available_kg += n(b.availableKg);
         map.set(key, g);
       }
-      return [...map.values()].map((g) => ({ ...g, available_kg: Number(g.available_kg.toFixed(3)) })).sort((a, b) => b.available_kg - a.available_kg);
+      return [...map.values()].map((g) => ({ ...g, available_kg: Number(g.available_kg.toFixed(3)) })).sort((a, b) => defectiveLast(a.group, b.group) || b.available_kg - a.available_kg);
     })(),
     batches: batches.slice(0, 12).map((b) => ({
       batch_no: b.batchNo,

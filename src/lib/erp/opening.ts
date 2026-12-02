@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { ApiError, parseISODate } from "@/lib/api-route";
 import { addLedger, productBalance, r4, rawMaterialBalance, storeItemBalance } from "@/lib/erp/stock";
-import { STORE_GROUPS, formulaTag } from "@/lib/erp/codes";
+import { STORE_GROUPS, formulaTag, MANUAL_TAG, isManualTag } from "@/lib/erp/codes";
 import { segmentForSize } from "@/lib/erp/segments";
 import { deptByCode, nextNo } from "@/lib/erp/transactions";
 import { itemNamer } from "@/lib/erp/labels";
@@ -56,7 +56,7 @@ type Line = z.infer<typeof openingLineSchema>;
 type Tx = Prisma.TransactionClient;
 
 async function tagFor(formulaId: number | null, type: "MASTER" | "FINAL") {
-  if (formulaId == null) return "MN";
+  if (formulaId == null) return MANUAL_TAG;
   const recipe = await prisma.recipe.findUnique({ where: { id: formulaId } });
   if (!recipe) throw new ApiError("Formula not found", 404);
   if ((recipe.batchType || "MASTER") !== type) throw new ApiError(`${recipe.name || recipe.code} is not a ${type === "MASTER" ? "master" : "final"} batch formula.`);
@@ -105,7 +105,7 @@ async function prepareOpening(body: z.infer<typeof openingBulkSchema>) {
       const key = `${l.kind}|${l.formula_id ?? ""}`;
       if (!tags.has(key)) tags.set(key, await tagFor(l.formula_id, l.kind));
     }
-    if (l.kind === "FINAL" && !/^MB-[A-Z0-9]+$/.test(l.master_group)) throw new ApiError(`Master group ${l.master_group} is not valid. Use a name like MB-MASTERV2.`);
+    if (l.kind === "FINAL" && !/^MB-[A-Za-z0-9]+$/.test(l.master_group)) throw new ApiError(`Master group ${l.master_group} is not valid. Use a name like MB-MASTERV2.`);
     if (l.kind === "FINAL") await assertFinalLink(l.formula_id, l.master_group);
   }
 
@@ -374,7 +374,7 @@ export async function openingForEdit(voucherNo: string) {
   const product = new Map(products.map((x) => [x.id, x]));
   const batch = new Map(batches.map((x) => [x.id, x]));
   const formulaFor = (tag: string, type: "MASTER" | "FINAL") =>
-    tag === "MN" ? null : recipes.find((r) => (r.batchType || "MASTER") === type && formulaTag(r) === tag)?.id ?? null;
+    isManualTag(tag) ? null : recipes.find((r) => (r.batchType || "MASTER") === type && formulaTag(r) === tag)?.id ?? null;
 
   const lines: Record<string, unknown>[] = [];
   const sum = new Map<string, Record<string, unknown>>();
@@ -400,9 +400,9 @@ export async function openingForEdit(voucherNo: string) {
       const b = batch.get(l.itemId);
       if (!b) continue;
       const kind = l.department.code === "FINAL" ? "FINAL" : "MASTER";
-      const m = kind === "MASTER" ? /^MB-([A-Z0-9]+)-\d{6}-\d{4}$/.exec(b.batchNo) : /^FB-([A-Z0-9]+)-(MB-[A-Z0-9]+)-\d{6}-\d{4}$/.exec(b.batchNo);
-      const tag = m?.[1] ?? "MN";
-      const group = kind === "FINAL" ? m?.[2] ?? "MB-MN" : "";
+      const m = kind === "MASTER" ? /^MB-([A-Za-z0-9]+)-\d{6}-\d{4}$/.exec(b.batchNo) : /^FB-([A-Za-z0-9]+)-(MB-[A-Za-z0-9]+)-\d{6}-\d{4}$/.exec(b.batchNo);
+      const tag = m?.[1] ?? MANUAL_TAG;
+      const group = kind === "FINAL" ? m?.[2] ?? `MB-${MANUAL_TAG}` : "";
       const kg = Number(b.totalKg);
       const key = `${kind}|${tag}|${group}|${kg}`;
       const g = groups.get(key) ?? { kind, formula_id: formulaFor(tag, kind), master_group: group, kg, count: 0 };

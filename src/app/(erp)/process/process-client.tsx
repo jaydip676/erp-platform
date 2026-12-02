@@ -12,7 +12,7 @@ import { Banner } from "@/components/banner";
 import { useEffect, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
 import { allowedConsumedKg, maxConsumedKg } from "@/lib/erp/extrusion-limit";
-import { finalGroup } from "@/lib/erp/codes";
+import { defectiveLast, finalGroup } from "@/lib/erp/codes";
 import { DefectiveGreen } from "@/app/(erp)/process/defective-green";
 
 type Product = { id: number; size: string; valve_type: string; unit_weight_kg: number | null };
@@ -177,7 +177,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
     : products.find((p) => p.id === Number(productId));
   // Final batches are grouped by formula (FB-FINALV1-MB-MASTERV1 ...). One group is used at a time, oldest batch first.
   const [group, setGroup] = useState("");
-  const groups = [...new Set(batches.map((b) => finalGroup(b.batch_no)))].map((name) => {
+  const groups = [...new Set(batches.map((b) => finalGroup(b.batch_no)))].sort(defectiveLast).map((name) => {
     const rows = batches.filter((b) => finalGroup(b.batch_no) === name);
     return { name, first: rows[0].batch_no, kg: Number(rows.reduce((sum, b) => sum + b.available_kg, 0).toFixed(4)) };
   });
