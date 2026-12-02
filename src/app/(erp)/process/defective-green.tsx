@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Select } from "@/components/select";
+import { Modal } from "@/components/modal";
 import { DateInput } from "@/components/date-input";
 import { Busy } from "@/components/spinner";
 import { Banner } from "@/components/banner";
 import { VoucherAdminActions } from "@/components/voucher-admin";
+import { IconAction } from "@/components/icon-action";
 import { useDateAllowed, useDateLimits } from "@/components/entry-window";
 import { SkeletonRows } from "@/components/skeleton";
 import { api, ApiClientError } from "@/lib/client-api";
@@ -20,6 +22,8 @@ const num = (n: number) => Number(n.toFixed(3)).toLocaleString("en-IN");
 export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes: string[]; canEdit: boolean; canDelete: boolean; onPosted: () => void }) {
   const limits = useDateLimits();
   const dateOk = useDateAllowed();
+  const [listDate, setListDate] = useState(() => todayISO());
+  const [open, setOpen] = useState(false);
   const [date, setDate] = useState(() => todayISO());
   const [size, setSize] = useState("");
   const [qty, setQty] = useState("");
@@ -29,6 +33,8 @@ export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes:
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [key, setKey] = useState(0);
+  const [err, setErr] = useState("");
+  const [editing, setEditing] = useState<Entry | null>(null);
 
   useEffect(() => {
     if (!size && sizes[0]) setSize(sizes[0]);
@@ -41,28 +47,60 @@ export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes:
   useEffect(() => loadInfo(), [loadInfo, key]);
 
   useEffect(() => {
-    api<Entry[]>(`/api/vouchers?type=DEFECTIVE_GREEN&from=${date}&to=${date}&limit=200`).then(setRows).catch(() => setRows([]));
-  }, [date, key]);
+    api<Entry[]>(`/api/vouchers?type=DEFECTIVE_GREEN&from=${listDate}&to=${listDate}&limit=200`).then(setRows).catch(() => setRows([]));
+  }, [listDate, key]);
 
+  // While editing, the tubes the entry already took count as available again.
+  const back = editing && editing.items.split(",")[0].trim() === size ? editing.output : 0;
+  const available = info ? info.balance + back : 0;
   const pcs = Math.floor(Number(qty)) || 0;
   const kg = info && info.weight_kg > 0 ? Number((pcs * info.weight_kg).toFixed(3)) : 0;
 
+  function startNew() {
+    setEditing(null);
+    setDate(listDate);
+    setQty("");
+    setNotes("");
+    setMsg(null);
+    setErr("");
+    setOpen(true);
+  }
+  function startEdit(e: Entry) {
+    setOpen(true);
+    setEditing(e);
+    setDate(e.date);
+    setSize(e.items.split(",")[0].trim());
+    setQty(String(e.output));
+    setNotes((e.notes ?? "").replace(/\s*·?\s*Edited from [A-Z0-9-]+/g, "").replace(/\s*Replaced by [A-Z0-9-]+\.?/g, "").trim());
+    setMsg(null);
+    setErr("");
+  }
+  function cancelEdit() {
+    setOpen(false);
+    setEditing(null);
+    setQty("");
+    setNotes("");
+  }
+
   async function post() {
-    if (!size) return setMsg({ ok: false, text: "Select a size." });
-    if (!(pcs > 0)) return setMsg({ ok: false, text: "Enter the defective green tubes PCS." });
+    if (!size) return setErr("Select a size.");
+    if (!(pcs > 0)) return setErr("Enter the defective green tubes PCS.");
+    setErr("");
     setBusy(true);
     try {
-      const d = await api<{ voucher_no: string; qty: number; kg: number; batch_no: string }>("/api/defective-green", {
-        method: "POST",
+      const d = await api<{ voucher_no: string; qty: number; kg: number; batch_no: string }>(editing ? `/api/defective-green?no=${encodeURIComponent(editing.voucher_no)}` : "/api/defective-green", {
+        method: editing ? "PATCH" : "POST",
         body: JSON.stringify({ date, size, qty: pcs, notes: notes.trim() || undefined }),
       });
-      setMsg({ ok: true, text: `${d.voucher_no} saved: ${num(d.qty)} defective green tubes of ${size} taken out. ${num(d.kg)} KG added to ${d.batch_no}.` });
+      setMsg({ ok: true, text: `${editing ? `${editing.voucher_no} changed. It is now ` : ""}${d.voucher_no} saved: ${num(d.qty)} defective green tubes of ${size} taken out. ${num(d.kg)} KG added to ${d.batch_no}.` });
       setQty("");
       setNotes("");
+      setOpen(false);
+      setEditing(null);
       setKey((k) => k + 1);
       onPosted();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof ApiClientError ? e.message : "Failed" });
+      setErr(e instanceof ApiClientError ? e.message : "Failed");
     } finally {
       setBusy(false);
     }
@@ -73,63 +111,81 @@ export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes:
 
   return (
     <div className="erp-panel">
-      <h2 className="mb-1 text-lg font-semibold">Defective Green Tubes</h2>
-      <p className="erp-hint">Takes defective green tubes out of the green tube stock. Their KG (PCS × the size&apos;s standard KG) goes back as compound into the FB-DEFECTIVE final batch, to be used again at Step 1.</p>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <label className="erp-label">
-          Date
-          <DateInput className="erp-input" {...limits} value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <label className="erp-label">
-          Size
-          <Select className="erp-input" value={size} onChange={(e) => setSize(e.target.value)}>
-            {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
-          </Select>
-        </label>
-        <label className="erp-label">
-          Available Green Tubes (PCS)
-          <input className="erp-input bg-[#f5f5f5]" readOnly value={info ? num(info.balance) : ""} />
-        </label>
-        <label className="erp-label">
-          Defective Green Tubes (PCS)
-          <input
-            className="erp-input"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step="1"
-            placeholder="0"
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && !busy && post()}
-          />
-        </label>
-        <label className="erp-label">
-          KG (Standard KG × PCS)
-          <input className="erp-input bg-[#f5f5f5]" readOnly value={info && info.weight_kg > 0 ? `${num(kg)} KG` : ""} placeholder="Set KG on the product list" />
-        </label>
-        <label className="erp-label">
-          Remarks
-          <input className="erp-input" placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </label>
-      </div>
-      <div className="mt-3 rounded-lg border border-[#ececec] bg-[#fafafa] p-3 text-sm">
-        <div className="text-xs font-medium uppercase tracking-wide text-[#a3a3a3]">Will post</div>
-        {pcs > 0 && info ? (
-          <div className="mt-1">
-            {num(pcs)} PCS of {size} leave the green tube stock{pcs > info.balance ? <span className="ml-2 font-medium text-rose-700">Only {num(info.balance)} available</span> : null}. {num(kg)} KG
-            ({info.weight_kg} KG each) go into FB-DEFECTIVE.
-          </div>
-        ) : (
-          <div className="mt-1 text-[#a3a3a3]">Enter the defective PCS to see what will be posted.</div>
-        )}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="mb-1 text-lg font-semibold">Defective Green Tubes</h2>
+          <p className="erp-hint !mb-0">Defective green tubes leave the green tube stock. Their KG goes back into the FB-DEFECTIVE final batch.</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={listDate} onChange={(e) => setListDate(e.target.value)} /></label>
+          <button type="button" className="erp-btn mt-0" onClick={startNew}>+ New Defective Entry</button>
+        </div>
       </div>
       {msg && <Banner ok={msg.ok} onClose={() => setMsg(null)}>{msg.text}</Banner>}
-      <button type="button" className="erp-btn" onClick={post} disabled={busy || !dateOk(date)}>
-        {busy ? <Busy>Posting…</Busy> : "Post Defective Tubes"}
-      </button>
 
-      <h3 className="mt-5 text-base font-semibold">Defective Entries on {showDate(date)}</h3>
+      {open && (
+        <Modal title={editing ? `Edit ${editing.voucher_no}` : "Defective Green Tubes"} onClose={cancelEdit} busy={busy} size="md">
+          <p className="erp-hint">Their KG (PCS × the size&apos;s standard KG) goes back as compound into the FB-DEFECTIVE final batch, to be used again at Step 1.</p>
+          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+            <label className="erp-label mt-0">
+              Date
+              <DateInput className="erp-input" {...limits} value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <label className="erp-label mt-0">
+              Size
+              <Select className="erp-input" value={size} onChange={(e) => setSize(e.target.value)}>
+                {sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Select>
+            </label>
+            <label className="erp-label">
+              Available Green Tubes (PCS)
+              <input className="erp-input bg-[#f5f5f5]" readOnly value={info ? num(available) : ""} />
+            </label>
+            <label className="erp-label">
+              Defective Green Tubes (PCS)
+              <input
+                className="erp-input"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step="1"
+                placeholder="0"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && !busy && post()}
+              />
+            </label>
+            <label className="erp-label">
+              KG (Standard KG × PCS)
+              <input className="erp-input bg-[#f5f5f5]" readOnly value={info && info.weight_kg > 0 ? `${num(kg)} KG` : ""} placeholder="Set KG on the product list" />
+            </label>
+            <label className="erp-label">
+              Remarks
+              <input className="erp-input" placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </label>
+          </div>
+          <div className="mt-3 rounded-lg border border-[#ececec] bg-[#fafafa] p-3 text-sm">
+            <div className="text-xs font-medium uppercase tracking-wide text-[#a3a3a3]">Will post</div>
+            {pcs > 0 && info ? (
+              <div className="mt-1">
+                {num(pcs)} PCS of {size} leave the green tube stock{pcs > available ? <span className="ml-2 font-medium text-rose-700">Only {num(available)} available</span> : null}. {num(kg)} KG
+                ({info.weight_kg} KG each) go into FB-DEFECTIVE.
+              </div>
+            ) : (
+              <div className="mt-1 text-[#a3a3a3]">Enter the defective PCS to see what will be posted.</div>
+            )}
+          </div>
+          {err && <p className="mt-3 text-sm text-rose-700">{err}</p>}
+          <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[#f0f0f0] pt-4 sm:flex-row sm:justify-end [&>*]:m-0">
+            <button type="button" className="erp-btn erp-btn-secondary" onClick={cancelEdit} disabled={busy}>Cancel</button>
+            <button type="button" className="erp-btn" onClick={post} disabled={busy || !dateOk(date)}>
+              {busy ? <Busy>{editing ? "Saving…" : "Posting…"}</Busy> : editing ? "Save Changes" : "Post Defective Tubes"}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      <h3 className="mt-4 text-base font-semibold">Defective Entries on {showDate(listDate)}</h3>
       <div className="overflow-x-auto">
         <table className="erp-table">
           <thead>
@@ -144,7 +200,7 @@ export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes:
           </thead>
           <tbody>
             {rows === null && <SkeletonRows rows={2} cols={5} />}
-            {rows && live.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-[#a3a3a3]">No defective green tubes on {showDate(date)}.</td></tr>}
+            {rows && live.length === 0 && <tr><td colSpan={6} className="py-6 text-center text-[#a3a3a3]">No defective green tubes on {showDate(listDate)}.</td></tr>}
             {live.map((e) => (
               <tr key={e.voucher_no}>
                 <td className="whitespace-nowrap font-medium">{e.voucher_no}</td>
@@ -154,7 +210,10 @@ export function DefectiveGreen({ sizes, canEdit, canDelete, onPosted }: { sizes:
                 <td className="text-[#737373]">{e.notes || ""}</td>
                 {showActions && (
                   <td className="text-right">
-                    <VoucherAdminActions canEdit={canEdit} canDelete={canDelete} v={{ ...e, type_code: "DEFECTIVE_GREEN" }} onResult={setMsg} onChanged={() => { setKey((k) => k + 1); onPosted(); }} />
+                    <span className="flex items-center justify-end gap-1">
+                      {canEdit && dateOk(e.date) && <IconAction kind="edit" label="Edit" onClick={() => startEdit(e)} />}
+                      {canDelete && <VoucherAdminActions canEdit={false} canDelete v={{ ...e, type_code: "DEFECTIVE_GREEN" }} onResult={setMsg} onChanged={() => { setKey((k) => k + 1); onPosted(); }} />}
+                    </span>
                   </td>
                 )}
               </tr>

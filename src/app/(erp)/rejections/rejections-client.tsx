@@ -68,6 +68,7 @@ export function RejectionsClient({ canAdd = false, canDelete = false, canRegiste
   const [secondQty, setSecondQty] = useState("");
   const [scrapQty, setScrapQty] = useState("");
   const [notes, setNotes] = useState("");
+  const [repairDate, setRepairDate] = useState(todayISO());
 
   const loadRows = () => {
     if (!from || !to || from > to) return;
@@ -185,14 +186,17 @@ export function RejectionsClient({ canAdd = false, canDelete = false, canRegiste
           </table>
         </div>
 
-        {repair && repair.transfers.length > 0 && (
+        {repair && (
           <>
-            <h3 className="mb-2 mt-5 text-sm font-semibold">Recent repair transfers</h3>
+            <div className="mb-2 mt-5 flex flex-wrap items-end justify-between gap-3">
+              <h3 className="m-0 text-sm font-semibold">Repair transfers on {showDate(repairDate)}</h3>
+              <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={repairDate} onChange={(e) => setRepairDate(e.target.value)} /></label>
+            </div>
             <div className="overflow-x-auto rounded-lg border border-[#e5e5e5]">
               <table className="erp-table m-0">
                 <thead><tr><th>Date</th><th>Voucher</th><th>Size / valve</th><th className="text-right">OK</th><th className="text-right">Second</th><th className="text-right">Scrap</th><th className="hidden lg:table-cell">By</th><th className="w-24" /></tr></thead>
                 <tbody>
-                  {repair.transfers.slice(0, 15).map((t) => (
+                  {repair.transfers.filter((t) => t.date === repairDate).map((t) => (
                     <tr key={t.voucher_no}>
                       <td className="whitespace-nowrap tabular-nums">{showDate(t.date)}</td>
                       <td className="whitespace-nowrap font-medium">{t.voucher_no}</td>
@@ -204,6 +208,7 @@ export function RejectionsClient({ canAdd = false, canDelete = false, canRegiste
                       <td className="text-right">{canDelete && dateOk(t.date) && <IconAction kind="delete" label="Remove" onClick={() => remove(t.voucher_no)} />}</td>
                     </tr>
                   ))}
+                  {repair.transfers.filter((t) => t.date === repairDate).length === 0 && <tr><td colSpan={8} className="py-6 text-center text-[#a3a3a3]">No repair transfers on {showDate(repairDate)}.</td></tr>}
                 </tbody>
               </table>
             </div>

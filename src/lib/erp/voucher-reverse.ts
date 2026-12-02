@@ -81,7 +81,9 @@ export async function reverseVoucherTx(tx: Tx, user: Pick<User, "username">, vou
     } else if (Math.abs(b.delta) > 0.0000001) {
       // KG that this voucher took from the batch go back to it.
       const left = r4(Number(row.availableKg) - b.delta);
-      await tx.batch.update({ where: { id: row.id }, data: { availableKg: left, status: left > 0.0005 ? "READY" : "CONSUMED" } });
+      // Defective green tubes add KG to the one FB-DEFECTIVE batch, so taking them back also lowers its total.
+      const total = v.voucherType === "DEFECTIVE_GREEN" && b.delta > 0 ? { totalKg: r4(Number(row.totalKg) - b.delta) } : {};
+      await tx.batch.update({ where: { id: row.id }, data: { availableKg: left, status: left > 0.0005 ? "READY" : "CONSUMED", ...total } });
     }
   }
   await tx.rejection.deleteMany({ where: { voucherId: v.id } });

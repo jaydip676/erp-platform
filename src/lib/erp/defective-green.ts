@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, parseISODate } from "@/lib/api-route";
 import { addLedger, productBalance, r4 } from "@/lib/erp/stock";
 import { deptByCode, nextNo } from "@/lib/erp/transactions";
+import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
 
 /** The one final batch that holds the compound of every defective green tube, whatever its size. */
 export const DEFECT_BATCH = "FB-DEFECTIVE";
@@ -16,6 +17,11 @@ export const defectiveSchema = z.object({
 });
 
 /** Standard KG per piece of a size (from the product list) and the green tubes of that size in stock. */
+export async function assertDefective(voucherNo: string) {
+  const v = await prisma.voucher.findUnique({ where: { voucherNo }, select: { voucherType: true } });
+  if (!v || v.voucherType !== "DEFECTIVE_GREEN") throw new ApiError("Defective green tubes entry not found", 404);
+}
+
 export async function greenTubeInfo(size: string) {
   const [specs, product, dept] = await Promise.all([
     prisma.catalogItem.findMany({ where: { size, active: true } }),
@@ -31,7 +37,7 @@ export async function greenTubeInfo(size: string) {
  * Takes defective green tubes out of the green tube stock and puts their compound back as KG
  * (PCS × standard KG per piece) into the single FB-DEFECTIVE final batch, ready to be used again at Step 1.
  */
-export async function postDefectiveGreen(user: User, body: z.infer<typeof defectiveSchema>) {
+export async function postDefectiveGreen(user: User, body: z.infer<typeof defectiveSchema>, replaces?: string) {
   const info = await greenTubeInfo(body.size);
   if (!info.product_id) throw new ApiError(`No green tubes are in stock for ${body.size}.`);
   if (!(info.weight_kg > 0)) throw new ApiError(`Set the KG for ${body.size} on the product list.`);
@@ -40,6 +46,8 @@ export async function postDefectiveGreen(user: User, body: z.infer<typeof defect
   const date = parseISODate(body.date);
 
   return prisma.$transaction(async (tx) => {
+    // An edit takes the old entry back first, then posts the corrected one, in the same step.
+    if (replaces) await reverseVoucherTx(tx, user, replaces, "Edited");
     const have = await productBalance(tx, info.product_id!, ext.id);
     if (have + 0.0001 < body.qty) throw new ApiError(`Only ${have} green tubes of ${body.size} are available.`);
 
@@ -62,7 +70,7 @@ export async function postDefectiveGreen(user: User, body: z.infer<typeof defect
         inputQty: have,
         outputQty: body.qty,
         consumedKg: kg,
-        notes: body.notes || null,
+        notes: [body.notes, replaces ? `Edited from ${replaces}` : null].filter(Boolean).join(" · ") || null,
         createdBy: user.id,
       },
     });

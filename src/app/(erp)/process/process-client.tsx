@@ -43,6 +43,8 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
   const [autoDeduct, setAutoDeduct] = useState(true);
   const [kgLimit, setKgLimit] = useState(true);
   const [processDate, setProcessDate] = useState(() => todayISO());
+  // The entries list has its own date, so the list can be browsed without changing the date of the form.
+  const [logDate, setLogDate] = useState(() => todayISO());
   const [productId, setProductId] = useState<number | "">("");
   const [size, setSize] = useState("");
   const [sizes, setSizes] = useState<string[]>([]);
@@ -150,11 +152,11 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
     api<Record<string, number>>("/api/wip?counts=1").then(setWaiting).catch(() => setWaiting({}));
   }, [posted]);
   useEffect(() => {
-    if (!processDate) return;
-    api<Entry[]>(`/api/vouchers?type=${stage.toUpperCase()}&from=${processDate}&to=${processDate}&limit=200`)
+    if (!logDate) return;
+    api<Entry[]>(`/api/vouchers?type=${stage.toUpperCase()}&from=${logDate}&to=${logDate}&limit=200`)
       .then((r) => { setEntries(r); setEntriesReady(true); })
       .catch(() => { setEntries([]); setEntriesReady(true); });
-  }, [stage, processDate, posted]);
+  }, [stage, logDate, posted]);
 
   // Inspection and packing only work on what the step before produced: size and valve with pieces waiting.
   const [ready, setReady] = useState<(Product & { balance: number })[]>([]);
@@ -226,6 +228,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
       const noValve = d.valve_missing ? `. No Store Item named ${d.valve_missing}, so no valve was deducted` : "";
       setResult({ ok: true, text: `${d.voucher_no} posted: ${d.good_qty} PCS moved to ${d.target_department}${rej}${reverted}${used ? `. Deducted ${used}` : ""}${off}${noValve}.` });
       setPosted((n) => n + 1);
+      setLogDate(processDate);
       setNotes("");
       setFinalWeight("");
       setOutputQty(0);
@@ -502,9 +505,12 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
       )}
 
       <div className="erp-panel">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-base font-semibold">Entries on {showDate(processDate)}</h3>
-          <span className="text-xs text-[#737373]">{entries.filter((e) => e.status !== "VOID").length} posted · {entries.filter((e) => e.status !== "VOID").reduce((t, e) => t + e.output, 0).toLocaleString("en-IN")} PCS</span>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold">Entries on {showDate(logDate)}</h3>
+            <span className="text-xs text-[#737373]">{entries.filter((e) => e.status !== "VOID").length} posted · {entries.filter((e) => e.status !== "VOID").reduce((t, e) => t + e.output, 0).toLocaleString("en-IN")} PCS</span>
+          </div>
+          <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={logDate} onChange={(e) => setLogDate(e.target.value)} /></label>
         </div>
         <div className="overflow-x-auto">
           <table className="erp-table">
@@ -527,7 +533,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
             <tbody>
               {!entriesReady && <SkeletonRows rows={4} cols={5} />}
               {entriesReady && entries.length === 0 && (
-                <tr><td colSpan={9} className="py-6 text-center text-[#a3a3a3]">Nothing posted for this step on {showDate(processDate)}.</td></tr>
+                <tr><td colSpan={9} className="py-6 text-center text-[#a3a3a3]">Nothing posted for this step on {showDate(logDate)}.</td></tr>
               )}
               {entries.map((e) => (
                 <tr key={e.voucher_no} className={e.status === "VOID" ? "text-[#a3a3a3] line-through" : ""}>
@@ -547,7 +553,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
                       <VoucherAdminActions
                         canEdit={canEdit}
                         canDelete={canDelete}
-                        v={{ ...e, type_code: stage.toUpperCase(), date: processDate, output: e.output }}
+                        v={{ ...e, type_code: stage.toUpperCase(), date: logDate, output: e.output }}
                         onResult={setResult}
                         onChanged={() => setPosted((n) => n + 1)}
                       />

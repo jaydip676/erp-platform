@@ -32,6 +32,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
   const [products, setProducts] = useState<Product[]>([]);
   const [list, setList] = useState<Transfer[]>([]);
   const [date, setDate] = useState(todayISO());
+  const [logDate, setLogDate] = useState(todayISO());
   const [from, setFrom] = useState("");
   const [qty, setQty] = useState("");
   const [targets, setTargets] = useState<Target[]>([]);
@@ -250,7 +251,8 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
 
       <div className="erp-panel">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="m-0 text-base font-semibold">Recent transfers</h3>
+          <h3 className="m-0 text-base font-semibold">Transfers on {showDate(logDate)}</h3>
+          <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={logDate} onChange={(e) => setLogDate(e.target.value)} /></label>
           {canAdd ? <AddButton label="New Transfer" onClick={() => { setMsg(null); setEntering(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
         </div>
         <div className="overflow-x-auto">
@@ -267,8 +269,8 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
               </tr>
             </thead>
             <tbody>
-              {list.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-[#a3a3a3]">No transfers yet.</td></tr>}
-              {list.map((t) => {
+              {list.filter((t) => t.date === logDate).length === 0 && <tr><td colSpan={7} className="py-6 text-center text-[#a3a3a3]">No transfers on {showDate(logDate)}.</td></tr>}
+              {list.filter((t) => t.date === logDate).map((t) => {
                 const voided = t.status === "VOID";
                 return (
                   <tr key={t.voucher_no} className={voided ? "text-[#a3a3a3] line-through" : ""}>

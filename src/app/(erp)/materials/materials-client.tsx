@@ -53,6 +53,7 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
   const [receiptsReady, setReceiptsReady] = useState(false);
   const [issueDialog, setIssueDialog] = useState<Issue | "new" | null>(null);
   const [issueKey, setIssueKey] = useState(0);
+  const [logDate, setLogDate] = useState(today);
 
   const load = useCallback(async () => {
     const [r, s, p] = await Promise.all([
@@ -80,10 +81,10 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
 
   // Recent receipts for the open tab. Store and Pouch share one voucher type, so they are told apart by item name.
   const loadReceipts = useCallback(async (t: Tab) => {
-    const rows = await api<Receipt[]>(`/api/vouchers?type=${t === "RAW" ? "PURCHASE" : "STORE_PURCHASE"}&limit=200`).catch(() => [] as Receipt[]);
+    const rows = await api<Receipt[]>(`/api/vouchers?type=${t === "RAW" ? "PURCHASE" : "STORE_PURCHASE"}&from=${logDate}&to=${logDate}&limit=200`).catch(() => [] as Receipt[]);
     setReceipts(rows);
     setReceiptsReady(true);
-  }, []);
+  }, [logDate]);
   useEffect(() => {
     setReceiptsReady(false);
     loadReceipts(tab);
@@ -130,6 +131,7 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
               body: JSON.stringify({ store_item_id: selected.id, quantity: amount, date, reference: reference.trim() || undefined }),
             });
       setMsg({ ok: true, text: `${d.voucher_no} saved: ${qty(amount)} ${unit} of ${selected.name}` });
+      setLogDate(date);
       setQuantity("");
       setReference("");
       setReceiving(false);
@@ -256,15 +258,19 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
         />
       )}
       <div className="erp-panel mt-4">
-        <h2 className="mb-1 text-lg font-semibold">Recent receipts</h2>
-        <p className="erp-hint">The last receipts posted for {tab === "RAW" ? "raw materials" : tab === "POUCH" ? "pouch materials" : "store materials"}.</p>
+        <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="mb-1 text-lg font-semibold">Receipts on {showDate(logDate)}</h2>
+            <p className="erp-hint !mb-0">Receipts posted for {tab === "RAW" ? "raw materials" : tab === "POUCH" ? "pouch materials" : "store materials"} on the chosen date.</p>
+          </div>
+          <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={logDate} onChange={(e) => setLogDate(e.target.value)} /></label>
+        </div>
         <DataTable
           head={canEdit || canDelete ? ["Voucher", "Date", "Item", "Quantity", "Status", ""] : ["Voucher", "Date", "Item", "Quantity", "Status"]}
-          empty="No receipts yet."
+          empty={`No receipts on ${showDate(logDate)}.`}
           loading={!receiptsReady}
           rows={receipts
             .filter((v) => tab === "RAW" || items.some((i) => v.items.split(", ").includes(i.name)))
-            .slice(0, 15)
             .map((v) => {
               const cells = [v.voucher_no, showDate(v.date), v.items, v.quantity, v.status === "VOID" ? "Deleted" : "Posted"];
               return canEdit || canDelete ? [...cells, <VoucherAdminActions key={v.voucher_no} v={v} canEdit={canEdit} canDelete={canDelete} onResult={setMsg} onChanged={() => Promise.all([load(), loadReceipts(tab)])} />] : cells;
