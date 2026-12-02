@@ -277,7 +277,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
       <div className="erp-panel overflow-x-auto">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="m-0 text-lg font-semibold">Item Master</h2>
-          {canAdd && <AddButton label="New item" onClick={() => { reset(); setAdding(true); }} />}
+          {canAdd && <AddButton label="New Item" onClick={() => { reset(); setAdding(true); }} />}
         </div>
         <div className="relative mb-3 w-full">
           <input

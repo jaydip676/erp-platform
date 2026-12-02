@@ -21,7 +21,14 @@ type Row = { item: number | ""; qty: string };
 const num = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 /** The form for issuing valves from the Store to the Plant: one valve or many, in one voucher. */
-export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valve[]; editing: Issue | null; onClose: () => void; onDone: (m: Msg) => void }) {
+export type IssueKind = "valve" | "pouch";
+const WORD: Record<IssueKind, { one: string; many: string; title: string; list: string }> = {
+  valve: { one: "Valve", many: "Valves", title: "Issue Valves To Plant", list: "Valves Issued To Plant" },
+  pouch: { one: "Item", many: "Items", title: "Issue Pouch Material To Plant", list: "Pouch Material Issued To Plant" },
+};
+
+export function IssueDialog({ kind = "valve", valves, editing, onClose, onDone }: { kind?: IssueKind; valves: Valve[]; editing: Issue | null; onClose: () => void; onDone: (m: Msg) => void }) {
+  const w = WORD[kind];
   const limits = useDateLimits();
   const [date, setDate] = useState(editing?.date ?? todayISO());
   const [note, setNote] = useState(editing?.notes ?? "");
@@ -35,17 +42,17 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
 
   async function save() {
     const lines = rows.filter((r) => r.item !== "" || r.qty !== "").map((r) => ({ store_item_id: Number(r.item), quantity: Number(r.qty) }));
-    if (lines.length === 0) return setErr("Choose a valve and enter the quantity.");
-    if (lines.some((l) => !l.store_item_id)) return setErr("Choose the valve on every row.");
+    if (lines.length === 0) return setErr(`Choose the ${w.one.toLowerCase()} and enter the quantity.`);
+    if (lines.some((l) => !l.store_item_id)) return setErr(`Choose the ${w.one.toLowerCase()} on every row.`);
     if (lines.some((l) => !(l.quantity > 0) || !Number.isInteger(l.quantity))) return setErr("Enter a whole quantity greater than zero on every row.");
     setBusy(true);
     setErr("");
     try {
       const d = await api<{ voucher_no: string; quantity: number; valves: number }>(editing ? `/api/valve-issue?no=${encodeURIComponent(editing.voucher_no)}` : "/api/valve-issue", {
         method: editing ? "PATCH" : "POST",
-        body: JSON.stringify({ date, lines, notes: note.trim() || undefined }),
+        body: JSON.stringify({ date, lines, kind, notes: note.trim() || undefined }),
       });
-      onDone({ ok: true, text: `${editing ? `${editing.voucher_no} changed. It is now ${d.voucher_no}` : `${d.voucher_no} saved`}: ${num(d.quantity)} valve${d.quantity === 1 ? "" : "s"} (${d.valves} type${d.valves === 1 ? "" : "s"}) issued to the plant` });
+      onDone({ ok: true, text: `${editing ? `${editing.voucher_no} changed. It is now ${d.voucher_no}` : `${d.voucher_no} saved`}: ${num(d.quantity)} ${kind === "valve" ? `valve${d.quantity === 1 ? "" : "s"}` : "pcs"} (${d.valves} ${kind === "valve" ? "type" : "item"}${d.valves === 1 ? "" : "s"}) issued to the plant` });
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Failed");
       setBusy(false);
@@ -53,7 +60,7 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
   }
 
   return (
-    <Modal title={editing ? `Edit ${editing.voucher_no}` : "Issue valves to plant"} onClose={onClose} busy={busy} size="md">
+    <Modal title={editing ? `Edit ${editing.voucher_no}` : w.title} onClose={onClose} busy={busy} size="md">
       <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
         <label className="erp-label mt-0">
           Date
@@ -67,7 +74,7 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
 
       <div className="mt-4 space-y-2">
         <div className="hidden grid-cols-[1fr_120px_36px] gap-2 px-1 text-xs font-medium text-[#737373] sm:grid">
-          <span>Valve</span>
+          <span>{w.one}</span>
           <span>Quantity</span>
           <span />
         </div>
@@ -77,7 +84,7 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
             <div key={i} className="rounded-lg border border-[#ececec] bg-[#fafafa] p-2">
               <div className="grid grid-cols-[1fr_96px_36px] items-center gap-2 sm:grid-cols-[1fr_120px_36px]">
                 <Select className="erp-input !mt-0" value={r.item} onChange={(e) => set(i, { item: e.target.value ? Number(e.target.value) : "" })}>
-                  <option value="">Choose valve</option>
+                  <option value="">Choose {w.one}</option>
                   {valves.filter((x) => !used(i).has(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </Select>
                 <input
@@ -105,16 +112,16 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
           );
         })}
         <button type="button" className="erp-btn erp-btn-secondary mt-1" onClick={() => setRows((cur) => [...cur, { item: "", qty: "" }])} disabled={busy || rows.length >= valves.length}>
-          + Add another valve
+          + Add Another {w.one}
         </button>
       </div>
 
       {err && <p className="mt-3 text-sm text-rose-700">{err}</p>}
       <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[#f0f0f0] pt-4 sm:flex-row sm:items-center sm:justify-between [&>*]:m-0">
-        <span className="text-sm text-[#737373]">Total <b className="text-[#0a0a0a]">{num(total)}</b> PCS</span>
+        <span className="text-sm text-[#737373]">Total <b className="text-[#0a0a0a]">{num(total)}</b> {valves[0]?.unit ?? "PCS"}</span>
         <div className="flex flex-col-reverse gap-2 sm:flex-row">
           <button type="button" className="erp-btn erp-btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="erp-btn" onClick={save} disabled={busy}>{busy ? <Busy>Saving…</Busy> : editing ? "Save changes" : "Issue to plant"}</button>
+          <button type="button" className="erp-btn" onClick={save} disabled={busy}>{busy ? <Busy>Saving…</Busy> : editing ? "Save changes" : "Issue To Plant"}</button>
         </div>
       </div>
     </Modal>
@@ -124,7 +131,8 @@ export function IssueDialog({ valves, editing, onClose, onDone }: { valves: Valv
 const monthStart = () => `${todayISO().slice(0, 8)}01`;
 
 /** Issues in a date range, one row per voucher that opens to show its valves. */
-export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onChanged }: { reloadKey: number; canEdit: boolean; canDelete: boolean; onEdit: (i: Issue) => void; onResult: (m: Msg) => void; onChanged: () => void }) {
+export function IssueList({ kind = "valve", reloadKey, canEdit, canDelete, onEdit, onResult, onChanged }: { kind?: IssueKind; reloadKey: number; canEdit: boolean; canDelete: boolean; onEdit: (i: Issue) => void; onResult: (m: Msg) => void; onChanged: () => void }) {
+  const w = WORD[kind];
   const confirm = useConfirm();
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(todayISO);
@@ -132,18 +140,18 @@ export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onC
   const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const d = await api<{ issues: Issue[] }>(`/api/valve-issue?from=${from}&to=${to}`).catch(() => null);
+    const d = await api<{ issues: Issue[] }>(`/api/valve-issue?kind=${kind}&from=${from}&to=${to}`).catch(() => null);
     setRows(d?.issues ?? []);
-  }, [from, to]);
+  }, [from, to, kind]);
   useEffect(() => {
     if (from && to && from <= to) load();
   }, [load, reloadKey, from, to]);
 
   async function remove(no: string) {
-    if (!(await confirm({ title: `Delete ${no}?`, body: "The valves go back to the Store.", confirm: "Delete", danger: true }))) return;
+    if (!(await confirm({ title: `Delete ${no}?`, body: "The stock goes back to the Store.", confirm: "Delete", danger: true }))) return;
     try {
       await api(`/api/valve-issue?no=${encodeURIComponent(no)}`, { method: "DELETE" });
-      onResult({ ok: true, text: `${no} deleted. The valves are back in the Store.` });
+      onResult({ ok: true, text: `${no} deleted. The stock is back in the Store.` });
       onChanged();
     } catch (e) {
       onResult({ ok: false, text: e instanceof ApiClientError ? e.message : "Failed" });
@@ -158,8 +166,8 @@ export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onC
     <div className="erp-panel mt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="mb-1 text-lg font-semibold">Valves issued to plant</h2>
-          <p className="erp-hint !mb-0">Step 2 (Press) uses valves from the Plant stock, one per pressed tube.</p>
+          <h2 className="mb-1 text-lg font-semibold">{w.list}</h2>
+          <p className="erp-hint !mb-0">{kind === "valve" ? "Step 2 (Press) uses valves from the Plant stock, one per pressed tube." : "Step 4 (Packing) uses pouch material from the Plant stock."}</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="erp-label mt-0">From<DateInput className="erp-input w-40" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -173,7 +181,7 @@ export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onC
               <th className="w-10" />
               <th>Voucher</th>
               <th>Date</th>
-              <th>Valves</th>
+              <th>{w.many}</th>
               <th>Total (PCS)</th>
               <th>By</th>
               {acts && <th>Actions</th>}
@@ -190,7 +198,7 @@ export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onC
                     <td><ExpandIcon open={isOpen} size="sm" /></td>
                     <td className="whitespace-nowrap font-medium">{r.voucher_no}</td>
                     <td className="whitespace-nowrap tabular-nums">{showDate(r.date)}</td>
-                    <td className="max-w-[320px] truncate" title={r.lines.map((l) => l.item).join(", ")}>{r.lines.length === 1 ? r.lines[0].item : `${r.lines.length} valves`}</td>
+                    <td className="max-w-[320px] truncate" title={r.lines.map((l) => l.item).join(", ")}>{r.lines.length === 1 ? r.lines[0].item : `${r.lines.length} ${w.many.toLowerCase()}`}</td>
                     <td className="tabular-nums">{num(r.total)}</td>
                     <td>{r.by}</td>
                     {acts && (
@@ -211,7 +219,7 @@ export function IssueList({ reloadKey, canEdit, canDelete, onEdit, onResult, onC
                           <table className="w-full max-w-md overflow-hidden rounded-lg border border-[#e5e5e5] bg-white text-[13px]">
                             <thead>
                               <tr className="text-left text-xs text-[#737373]">
-                                <th className="px-3 py-2 font-medium">Valve</th>
+                                <th className="px-3 py-2 font-medium">{w.one}</th>
                                 <th className="px-3 py-2 font-medium">Quantity ({r.unit})</th>
                               </tr>
                             </thead>

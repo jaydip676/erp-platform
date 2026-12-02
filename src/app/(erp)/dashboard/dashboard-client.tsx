@@ -305,8 +305,8 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
             />
           )}
           <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="text-[#737373]">Inspected</div><div className="mt-0.5 text-sm font-semibold">{num.format(k.gross_pcs)} pcs</div></div>
-            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="text-[#737373]">Packed to finished goods</div><div className="mt-0.5 text-sm font-semibold">{num.format(s.reduce((sum, d) => sum + d.packed, 0))} pcs</div></div>
+            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="capitalize text-[#737373]">Inspected</div><div className="mt-0.5 text-sm font-semibold">{num.format(k.gross_pcs)} pcs</div></div>
+            <div className="rounded-lg bg-[#fafafa] p-2.5"><div className="capitalize text-[#737373]">Packed to finished goods</div><div className="mt-0.5 text-sm font-semibold">{num.format(s.reduce((sum, d) => sum + d.packed, 0))} pcs</div></div>
           </div>
         </Card>
       </section>
@@ -341,7 +341,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
           )}
           {data.valves.length > 0 && (
             <div className="mt-4 border-t border-[#f0f0f0] pt-3">
-              <p className="mb-2 text-xs font-medium text-[#737373]">Valves used</p>
+              <p className="mb-2 text-xs font-medium capitalize text-[#737373]">Valves used</p>
               <div className="flex flex-wrap gap-1.5">
                 {data.valves.map((v) => (
                   <span key={v.valve} className="rounded-md bg-[#f5f5f5] px-2 py-1 text-xs text-[#404040]">{v.valve} <b>{num.format(v.units)}</b></span>
@@ -603,7 +603,7 @@ export function DashboardClient({ perms = [] }: { username: string; role: string
                   <td className="px-3 py-2.5 text-right tabular-nums">{dec.format(totals.weight)}</td>
                   <td />
                 </tr>
-                <tr className="text-xs font-medium text-[#737373]">
+                <tr className="text-xs font-medium capitalize text-[#737373]">
                   <td className="px-5 pb-2.5" />
                   <td className="px-3 pb-2.5">%</td>
                   <td colSpan={2} />
@@ -692,7 +692,7 @@ function Kpi({
   const body = (
     <>
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-[#737373]">{label}</p>
+        <p className="text-xs font-medium capitalize text-[#737373]">{label}</p>
         {delta != null && Math.abs(delta) >= 0.05 && (
           <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${good ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`} title="Against the previous period of the same length">
             {delta > 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(1)}{deltaUnit === "%" ? "%" : " pts"}
@@ -713,7 +713,7 @@ function Kpi({
 function Stat({ label, value, sub, href, warn = false }: { label: string; value: string; sub: string; href?: string; warn?: boolean }) {
   const body = (
     <>
-      <p className="text-xs text-[#737373]">{label}</p>
+      <p className="text-xs capitalize text-[#737373]">{label}</p>
       <p className="mt-0.5 text-lg font-semibold text-[#0a0a0a]">{value}</p>
       <p className={`truncate text-xs ${warn ? "font-medium text-amber-700" : "text-[#a3a3a3]"}`}>{sub}</p>
     </>

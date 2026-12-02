@@ -68,7 +68,7 @@ function Item({ href, label, icon, pathname }: { href: string; label: string; ic
 }
 
 function Group({ label }: { label: string }) {
-  return <p className="px-3 pb-1 pt-4 text-xs font-medium text-[#8a8a8a]">{label}</p>;
+  return <p className="px-3 pb-1 pt-4 text-xs font-medium capitalize text-[#8a8a8a]">{label}</p>;
 }
 
 /** The menu shows only the pages this user may open. */

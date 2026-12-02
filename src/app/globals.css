@@ -427,3 +427,32 @@ textarea.erp-input {
   .erp-pack tbody tr.border-t-2 { border-top-width: 1px; }
   .erp-pack td[data-label]::before { font-size: 11px; margin-bottom: 3px; }
 }
+
+/*
+ * Title Case for the app's own text: buttons, headings, table heads, field labels, menu and tab names, dropdown options.
+ * Typed data, hints and messages keep their case. A utility such as `uppercase` still wins (this is in the base layer).
+ */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4,
+  th,
+  .erp-label,
+  [role="option"],
+  a:not(:where(p, td, .erp-hint) a) {
+    text-transform: capitalize;
+  }
+  input,
+  textarea,
+  select {
+    text-transform: none;
+  }
+}
+
+/* Buttons: unlayered so Tailwind's reset (`text-transform: none`) can never win. `uppercase` / `normal-case` opt out. */
+button:not(.uppercase, .normal-case, .lowercase),
+.erp-btn:not(.uppercase, .normal-case, .lowercase),
+[role="button"]:not(.uppercase, .normal-case, .lowercase) {
+  text-transform: capitalize;
+}

@@ -239,7 +239,7 @@ export function HBars({
     <ul className="space-y-2.5">
       {rows.map((r) => (
         <li key={r.label} className="grid grid-cols-[minmax(80px,32%)_1fr_auto] items-center gap-3 text-sm">
-          <span className="truncate font-medium text-[#171717]" title={r.label}>{r.label}</span>
+          <span className="truncate font-medium capitalize text-[#171717]" title={r.label}>{r.label}</span>
           <span className="relative h-2.5 overflow-hidden rounded-full bg-[#f2f2f2]">
             <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${(Math.max(r.value, 0) / max) * 100}%`, background: r.color ?? color }} />
             {r.marker != null && r.marker > 0 && <span className="absolute inset-y-0 w-0.5 bg-[#171717]" style={{ left: `${(r.marker / max) * 100}%` }} title={`Minimum ${fmt(r.marker)}`} />}
@@ -257,7 +257,7 @@ export function ChartSummary({ items }: { items: { label: string; value: string;
     <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#f0f0f0] pt-3">
       {items.map((i) => (
         <div key={i.label} className="rounded-lg bg-[#fafafa] p-2.5">
-          <div className="text-xs text-[#737373]">{i.label}</div>
+          <div className="text-xs capitalize text-[#737373]">{i.label}</div>
           <div className="mt-0.5 text-sm font-semibold text-[#0a0a0a]">{i.value}</div>
           {i.sub && <div className="truncate text-[11px] text-[#a3a3a3]">{i.sub}</div>}
         </div>

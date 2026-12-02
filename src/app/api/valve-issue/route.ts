@@ -9,9 +9,11 @@ import { audited } from "@/lib/audit";
 /** Valve stock in Store and Plant, and the recent issues. */
 export async function GET(req: Request) {
   try {
-    await requirePerm(req, "materials.store.view", "materials.issue.view");
     const q = new URL(req.url).searchParams;
-    return NextResponse.json({ stock: await valveStock(), issues: await listValveIssues(q.get("from") ?? undefined, q.get("to") ?? undefined) });
+    const kind = q.get("kind") === "pouch" ? "pouch" : "valve";
+    if (kind === "pouch") await requirePerm(req, "materials.pouch.view", "materials.pouchissue.view");
+    else await requirePerm(req, "materials.store.view", "materials.issue.view");
+    return NextResponse.json({ stock: await valveStock(), issues: await listValveIssues(q.get("from") ?? undefined, q.get("to") ?? undefined, kind) });
   } catch (e) {
     return jsonError(e);
   }
@@ -19,8 +21,8 @@ export async function GET(req: Request) {
 
 async function handlePOST(req: Request) {
   try {
-    const u = await requirePerm(req, "materials.issue.add");
     const body = issueSchema.parse(await req.json());
+    const u = await requirePerm(req, body.kind === "pouch" ? "materials.pouchissue.add" : "materials.issue.add");
     assertEntryDate(u, body.date);
     return NextResponse.json(await postValveIssue(u, body));
   } catch (e) {

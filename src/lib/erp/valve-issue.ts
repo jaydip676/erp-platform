@@ -5,16 +5,17 @@ import { ApiError, parseISODate } from "@/lib/api-route";
 import { addLedger, r4, storeItemBalance } from "@/lib/erp/stock";
 import { deptByCode, nextNo } from "@/lib/erp/transactions";
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
-import { valveItems } from "@/lib/erp/valves";
+import { plantItems, valveItems, type PlantKind } from "@/lib/erp/valves";
 import { shownUsername } from "@/lib/permissions";
 
 export const issueSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   lines: z
     .array(z.object({ store_item_id: z.number().int(), quantity: z.number().int().positive("Enter a quantity greater than zero.") }))
-    .min(1, "Add at least one valve.")
+    .min(1, "Add at least one item.")
     .max(40),
   notes: z.string().trim().max(300).optional(),
+  kind: z.enum(["valve", "pouch"]).default("valve"),
 });
 
 /** Valve stock in the Store and in the Plant. Step 2 (Press) uses the Plant stock. */
@@ -33,13 +34,15 @@ export async function valveStock() {
 }
 
 /** Moves one or more valves from the Store to the Plant in one voucher. The Store must have them. */
-export async function postValveIssue(user: User, body: z.infer<typeof issueSchema>, replaces?: string | string[]) {
+export async function postValveIssue(user: User, body: z.input<typeof issueSchema>, replaces?: string | string[]) {
   const ids = body.lines.map((l) => l.store_item_id);
-  if (new Set(ids).size !== ids.length) throw new ApiError("Each valve can be listed once. Add the quantities together.");
-  const all = await valveItems(prisma);
+  if (new Set(ids).size !== ids.length) throw new ApiError("Each item can be listed once. Add the quantities together.");
+  const kind: PlantKind = body.kind ?? "valve";
+  const what = kind === "pouch" ? "pouch materials" : "valves";
+  const all = await plantItems(prisma, kind);
   const lines = body.lines.map((l) => {
     const valve = all.find((v) => v.id === l.store_item_id);
-    if (!valve) throw new ApiError("Only valves can be issued to the plant.");
+    if (!valve) throw new ApiError(`Only ${what} can be issued here.`);
     return { valve, qty: l.quantity, unit: valve.unit || "PCS" };
   });
   const [store, plant] = await Promise.all([deptByCode("STORE"), deptByCode("PLANT")]);
@@ -74,7 +77,7 @@ export async function postValveIssue(user: User, body: z.infer<typeof issueSchem
 }
 
 /** Issues in a date range (newest first), each with its valves. */
-export async function listValveIssues(from?: string, to?: string) {
+export async function listValveIssues(from?: string, to?: string, kind: PlantKind = "valve") {
   const rows = await prisma.voucher.findMany({
     where: {
       voucherType: "ISSUE",
@@ -86,9 +89,11 @@ export async function listValveIssues(from?: string, to?: string) {
     include: { stockLedgers: { where: { qtyIn: { gt: 0 } }, orderBy: { id: "asc" } }, creator: { select: { username: true } } },
   });
   const ids = [...new Set(rows.flatMap((v) => v.stockLedgers.map((l) => l.itemId)))];
-  const items = await prisma.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const items = await prisma.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, group: true } });
   const name = new Map(items.map((i) => [i.id, i.name]));
-  return rows.map((v) => ({
+  const pouch = new Set(items.filter((i) => i.group === "Pouch Item").map((i) => i.id));
+  const wanted = rows.filter((v) => (v.stockLedgers.length > 0 && pouch.has(v.stockLedgers[0].itemId)) === (kind === "pouch"));
+  return wanted.map((v) => ({
     voucher_no: v.voucherNo,
     date: v.voucherDate.toISOString().slice(0, 10),
     total: Number(v.inputQty ?? 0),

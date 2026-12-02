@@ -17,3 +17,11 @@ export async function valveItems(db: Db) {
   const keys = new Set([...sizeValves.map((v) => v.valve), ...catalogValves.map((v) => v.valve), ...productValves.map((v) => v.valveType)].filter(Boolean).map(valveKey));
   return items.filter((i) => keys.has(valveKey(i.name)));
 }
+
+export type PlantKind = "valve" | "pouch";
+
+/** Items that can be issued to the Plant: the valves, or every Pouch Item. */
+export async function plantItems(db: Db, kind: PlantKind) {
+  if (kind === "valve") return valveItems(db);
+  return db.inventoryItem.findMany({ where: { active: true, group: "Pouch Item" }, orderBy: { code: "asc" } });
+}

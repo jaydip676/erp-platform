@@ -8,12 +8,14 @@ type Props = {
   empty?: string;
   /** Show placeholder rows instead of the empty message while the data loads. */
   loading?: boolean;
+  /** Totals rows shown at the bottom. Numbers line up with number columns. */
+  foot?: Cell[][];
 };
 
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 
 /** Plain list table. Number cells are right-aligned and formatted (4,975.925). */
-export function DataTable({ head, rows, empty = "Nothing to show yet.", loading = false }: Props) {
+export function DataTable({ head, rows, empty = "Nothing to show yet.", loading = false, foot }: Props) {
   const numeric = head.map((_, j) => rows.length > 0 && rows.every((r) => r[j] == null || r[j] === "" || r[j] === "–" || typeof r[j] === "number"));
   return (
     <div className="overflow-x-auto">
@@ -42,6 +44,19 @@ export function DataTable({ head, rows, empty = "Nothing to show yet.", loading 
             </tr>
           ))}
         </tbody>
+        {!loading && rows.length > 0 && foot && foot.length > 0 && (
+          <tfoot>
+            {foot.map((r, i) => (
+              <tr key={i} className="bg-[#fafafa] font-semibold">
+                {r.map((c, j) => (
+                  <td key={j} className={typeof c === "number" ? "text-right tabular-nums" : ""}>
+                    {typeof c === "number" ? fmt.format(c) : (c ?? "")}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tfoot>
+        )}
       </table>
     </div>
   );

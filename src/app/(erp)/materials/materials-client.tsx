@@ -17,7 +17,7 @@ import { Banner } from "@/components/banner";
 import { showDate } from "@/lib/dates";
 
 type Tab = "RAW" | "STORE" | "POUCH";
-type Item = { id: number; code: string; name: string; unit: string; stock: number; is_valve?: boolean; plant?: number };
+type Item = { id: number; code: string; name: string; unit: string; stock: number; is_valve?: boolean; plantable?: boolean; plant?: number };
 type Receipt = { voucher_no: string; type_code: string; date: string; items: string; quantity: string; qty: number | null; notes: string | null; status: string };
 type RawMaterial = { id: number; code: string; name: string; stock_kg: number };
 
@@ -89,10 +89,13 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
     loadReceipts(tab);
   }, [tab, loadReceipts]);
 
-  const canIssue = admin || perms.includes("materials.issue.add");
-  const canUndoIssue = admin || perms.includes("materials.issue.delete");
-  const canEditIssue = admin || perms.includes("materials.issue.edit");
-  const valves = store.filter((i) => i.is_valve);
+  const issueBase = tab === "POUCH" ? "materials.pouchissue" : "materials.issue";
+  const canIssue = admin || perms.includes(`${issueBase}.add`);
+  const canUndoIssue = admin || perms.includes(`${issueBase}.delete`);
+  const canEditIssue = admin || perms.includes(`${issueBase}.edit`);
+  const kind = tab === "POUCH" ? "pouch" : "valve";
+  // Valves (Store tab) and every Pouch Item (Pouch tab) can be moved to the Plant.
+  const valves = (tab === "POUCH" ? pouch : store).filter((i) => i.plantable ?? i.is_valve);
 
   const right = (a: "add" | "edit" | "delete") => admin || perms.includes(`materials.${tab.toLowerCase()}.${a}`);
   const canAdd = right("add");
@@ -199,6 +202,7 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
 
       {canIssue && issueDialog && (
         <IssueDialog
+          kind={kind}
           valves={valves}
           editing={issueDialog === "new" ? null : issueDialog}
           onClose={() => setIssueDialog(null)}
@@ -215,8 +219,8 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="m-0 text-lg font-semibold">{tab === "RAW" ? "Raw Material Stock" : tab === "POUCH" ? "Pouch Material Stock" : "Store Material Stock"}</h2>
           <div className="flex flex-wrap items-center gap-2">
-            {tab === "STORE" && canIssue && valves.length > 0 && <button type="button" className="erp-btn erp-btn-secondary mt-0" onClick={() => { setMsg(null); setIssueDialog("new"); }}>Issue to plant</button>}
-            {canAdd ? <AddButton label="New receipt" onClick={() => { setMsg(null); setReceiving(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
+            {tab !== "RAW" && canIssue && valves.length > 0 && <button type="button" className="erp-btn erp-btn-secondary mt-0" onClick={() => { setMsg(null); setIssueDialog("new"); }}>Issue To Plant</button>}
+            {canAdd ? <AddButton label="New Receipt" onClick={() => { setMsg(null); setReceiving(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
           </div>
         </div>
         {tab === "RAW" ? (
@@ -224,13 +228,25 @@ export function MaterialsClient({ allowed = ["RAW", "STORE", "POUCH"], admin = f
         ) : (
           <DataTable
             loading={!itemsReady}
-            head={tab === "STORE" && valves.length > 0 ? ["Code", "Material", "Unit", "In Store", "In Plant", "Total"] : ["Code", "Material", "Unit", "Stock"]}
-            rows={items.map((m) => (tab === "STORE" && valves.length > 0 ? [m.code, m.name, m.unit, m.stock, m.is_valve ? (m.plant ?? 0) : "–", m.stock + (m.is_valve ? (m.plant ?? 0) : 0)] : [m.code, m.name, m.unit, m.stock]))}
+            head={valves.length > 0 ? ["Code", "Material", "Unit", "In Store", "In Plant", "Total"] : ["Code", "Material", "Unit", "Stock"]}
+            rows={items.map((m) => (valves.length > 0 ? [m.code, m.name, m.unit, m.stock, m.plantable ? (m.plant ?? 0) : "–", m.stock + (m.plantable ? (m.plant ?? 0) : 0)] : [m.code, m.name, m.unit, m.stock]))}
+            foot={(() => {
+              const withPlant = valves.length > 0;
+              const units = [...new Set(items.map((m) => m.unit))];
+              return units.map((u) => {
+                const of = items.filter((m) => m.unit === u);
+                const st = of.reduce((t, m) => t + m.stock, 0);
+                const pl = of.reduce((t, m) => t + (m.plantable ? (m.plant ?? 0) : 0), 0);
+                const label = units.length > 1 ? `Grand total (${u})` : "Grand total";
+                return withPlant ? ["", label, u, st, pl, st + pl] : ["", label, u, st];
+              });
+            })()}
           />
         )}
       </div>
-      {tab === "STORE" && valves.length > 0 && (canIssue || canEditIssue || canUndoIssue || admin || perms.includes("materials.issue.view")) && (
+      {tab !== "RAW" && valves.length > 0 && (canIssue || canEditIssue || canUndoIssue || admin || perms.includes(`${issueBase}.view`)) && (
         <IssueList
+          kind={kind}
           reloadKey={issueKey}
           canEdit={canEditIssue}
           canDelete={canUndoIssue}

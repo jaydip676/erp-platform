@@ -69,7 +69,7 @@ export function SizesClient({ isAdmin }: { isAdmin: boolean }) {
               <input className="erp-input" value={valves} placeholder="TR-29, V1-08-01" onChange={(e) => setValves(e.target.value)} />
             </label>
           </div>
-          <button type="button" className="erp-btn" onClick={addSize}>Save size</button>
+          <button type="button" className="erp-btn" onClick={addSize}>Save Size</button>
           {msg && <Notice text={msg} onDone={() => setMsg("")} />}
         </div>
       )}

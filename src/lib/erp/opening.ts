@@ -11,6 +11,7 @@ import { deptByCode, nextNo } from "@/lib/erp/transactions";
 import { itemNamer } from "@/lib/erp/labels";
 import { assertFinalLink } from "@/lib/erp/final-link";
 import { assertRepairNotUsed } from "@/lib/erp/repair-balance";
+import { plantItems, valveItems } from "@/lib/erp/valves";
 
 /** Departments that hold tube PCS. Green Tube is by size only; the rest are size / valve. */
 export const OPENING_TUBE_DEPTS = ["EXTRUSION", "CURED", "QC", "FG"] as const;
@@ -19,6 +20,8 @@ const qty = z.number().finite().min(0);
 export const openingLineSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("RAW"), item_id: z.number().int(), qty }),
   z.object({ kind: z.literal("STORE"), item_id: z.number().int(), qty }),
+  // Valves and Pouch Items held in the Plant (not the Store).
+  z.object({ kind: z.literal("PLANT"), item_id: z.number().int(), qty }),
   z.object({
     kind: z.literal("PRODUCT"),
     department: z.enum(OPENING_TUBE_DEPTS),
@@ -72,6 +75,7 @@ async function prepareOpening(body: z.infer<typeof openingBulkSchema>) {
   });
   if (lines.length === 0) throw new ApiError("Enter at least one quantity.");
 
+  const plantable = new Set([...(await valveItems(prisma)), ...(await plantItems(prisma, "pouch"))].map((i) => i.id));
   const [sizes, materials, storeItems] = await Promise.all([
     prisma.inventoryItem.findMany({ where: { group: "Finished Goods", active: true }, select: { name: true } }),
     prisma.rawMaterial.findMany({ select: { id: true } }),
@@ -86,7 +90,8 @@ async function prepareOpening(body: z.infer<typeof openingBulkSchema>) {
   const tags = new Map<string, string>();
   for (const l of lines) {
     if (l.kind === "RAW" && !materialSet.has(l.item_id)) throw new ApiError(`Raw material #${l.item_id} not found.`);
-    if (l.kind === "STORE" && !storeUnit.has(l.item_id)) throw new ApiError(`Store item #${l.item_id} not found.`);
+    if ((l.kind === "STORE" || l.kind === "PLANT") && !storeUnit.has(l.item_id)) throw new ApiError(`Store item #${l.item_id} not found.`);
+    if (l.kind === "PLANT" && !plantable.has(l.item_id)) throw new ApiError(`Item #${l.item_id} is not a valve or pouch material, so it has no Plant stock.`);
     if (l.kind === "PRODUCT" || l.kind === "REJECT") {
       if (!sizeSet.has(l.size)) throw new ApiError(`Size ${l.size} is not a Finished Goods row in Item Master.`);
       const needsValve = l.kind === "REJECT" || l.department !== "EXTRUSION";
@@ -107,6 +112,7 @@ async function prepareOpening(body: z.infer<typeof openingBulkSchema>) {
   const dept = {
     RAW: await deptByCode("RAW"),
     STORE: await deptByCode("STORE"),
+    PLANT: await deptByCode("PLANT"),
     MASTER: await deptByCode("MASTER"),
     FINAL: await deptByCode("FINAL"),
     QC: await deptByCode("QC"),
@@ -152,6 +158,8 @@ async function postPreparedTx(tx: Tx, user: User, p: Prepared, notes: string) {
       await addLedger(tx, v.id, "RAW", l.item_id, dept.RAW.id, { qtyIn: l.qty, unit: "KG" });
     } else if (l.kind === "STORE") {
       await addLedger(tx, v.id, "STORE", l.item_id, dept.STORE.id, { qtyIn: l.qty, unit: storeUnit.get(l.item_id)! });
+    } else if (l.kind === "PLANT") {
+      await addLedger(tx, v.id, "STORE", l.item_id, dept.PLANT.id, { qtyIn: l.qty, unit: storeUnit.get(l.item_id)! });
     } else if (l.kind === "PRODUCT") {
       const id = await productFor(l.size, l.department === "EXTRUSION" ? "" : l.valve, l.department === "FG" ? l.brand : "");
       await addLedger(tx, v.id, "PRODUCT", id, dept[l.department].id, { qtyIn: l.qty, unit: "PCS" });
@@ -213,6 +221,7 @@ export async function listOpenings() {
   const CATEGORY: Record<string, string> = {
     RAW: "Raw material",
     STORE: "Packing store",
+    PLANT: "Plant stock",
     MASTER: "Master batch",
     FINAL: "Final batch",
     EXTRUSION: "Green Tube",
@@ -294,7 +303,7 @@ async function takeOutTx(tx: Tx, user: User, voucherNo: string, why: Why) {
 
 function balanceOf(tx: Tx, itemType: string, itemId: number, departmentId: number) {
   return itemType === "RAW" ? rawMaterialBalance(tx, itemId)
-    : itemType === "STORE" ? storeItemBalance(tx, itemId)
+    : itemType === "STORE" ? storeItemBalance(tx, itemId, departmentId)
     : productBalance(tx, itemId, departmentId);
 }
 
@@ -378,7 +387,10 @@ export async function openingForEdit(voucherNo: string) {
   for (const l of ledger) {
     const q = Number(l.qtyIn);
     if (l.itemType === "RAW") add(`R|${l.itemId}`, () => ({ kind: "RAW", item_id: l.itemId }), q);
-    else if (l.itemType === "STORE") add(`S|${l.itemId}`, () => ({ kind: "STORE", item_id: l.itemId }), q);
+    else if (l.itemType === "STORE") {
+      const plant = l.department.code === "PLANT";
+      add(`${plant ? "L" : "S"}|${l.itemId}`, () => ({ kind: plant ? "PLANT" : "STORE", item_id: l.itemId }), q);
+    }
     else if (l.itemType === "PRODUCT") {
       const pr = product.get(l.itemId);
       if (!pr) continue;
@@ -417,4 +429,9 @@ export async function openingForEdit(voucherNo: string) {
 
   const notes = (v.notes ?? "").replace(/ · Edited from .*$/, "");
   return { voucher_no: v.voucherNo, date: v.voucherDate.toISOString().slice(0, 10), notes: notes === "Opening stock" ? "" : notes, lines };
+}
+
+/** Ids of Store Items that also have Plant stock (valves and Pouch Items), for the Opening Stock form. */
+export async function plantableIds() {
+  return [...new Set([...(await valveItems(prisma)), ...(await plantItems(prisma, "pouch"))].map((i) => i.id))];
 }

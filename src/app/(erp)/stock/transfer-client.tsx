@@ -251,7 +251,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
       <div className="erp-panel">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <h3 className="m-0 text-base font-semibold">Recent transfers</h3>
-          {canAdd ? <AddButton label="New transfer" onClick={() => { setMsg(null); setEntering(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
+          {canAdd ? <AddButton label="New Transfer" onClick={() => { setMsg(null); setEntering(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
         </div>
         <div className="overflow-x-auto">
           <table className="erp-table">

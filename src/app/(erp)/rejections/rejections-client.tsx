@@ -155,7 +155,7 @@ export function RejectionsClient({ canAdd = false, canDelete = false, canRegiste
       <div className="erp-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="m-0 text-lg font-semibold">Repair transfer</h2>
-          {canAdd && <AddButton label="Repair transfer" onClick={() => open()} />}
+          {canAdd && <AddButton label="Repair Transfer" onClick={() => open()} />}
         </div>
         <p className="erp-hint">
           Repair PCS from inspection wait here. After repairing, move them: OK ones go back into Quality Approved (Unpacked) stock, the rest are recorded as Second or Scrap.

@@ -438,19 +438,27 @@ export async function postProcess(
       // A qty of 0 means nothing is deducted for that item.
       const lines = [...common, ...bag].filter((rule) => rule.consQty > 0);
       const store = lines.length > 0 ? await deptByCode("STORE") : null;
+      const plant = lines.length > 0 ? await deptByCode("PLANT") : null;
+      // Pouch Items are used from the Plant stock (issued from the Store); other packing items from the Store.
+      const deptOf = (line: (typeof lines)[number]) => (line.item.group === "Pouch Item" ? plant! : store!);
       // An admin can let Pouch Items go below zero; everything else must be in stock.
       const pouchNegative = (await getSetting("pouch_allow_negative")).value;
       for (const line of lines) {
         if (pouchNegative && line.item.group === "Pouch Item") continue;
         const need = Number((line.consQty * goodQty).toFixed(4));
-        const have = await storeItemBalance(tx, line.itemId);
+        const isPouch = line.item.group === "Pouch Item";
+        const have = isPouch ? await storeItemBalance(tx, line.itemId, plant!.id) : await storeItemBalance(tx, line.itemId);
         if (have + 0.0001 < need) {
-          throw new ApiError(`${line.item.name} stock is short. Need ${need} ${line.item.unit}, available ${have}. Receive it into the packing store.`);
+          throw new ApiError(
+            isPouch
+              ? `${line.item.name} is short in the Plant. Need ${need} ${line.item.unit}, in Plant ${have}. Issue it to the plant from Pouch Material.`
+              : `${line.item.name} stock is short. Need ${need} ${line.item.unit}, available ${have}. Receive it into the packing store.`,
+          );
         }
       }
       for (const line of lines) {
         const need = Number((line.consQty * goodQty).toFixed(4));
-        await addLedger(tx, v.id, "STORE", line.itemId, store!.id, { qtyOut: need, unit: line.item.unit });
+        await addLedger(tx, v.id, "STORE", line.itemId, deptOf(line).id, { qtyOut: need, unit: line.item.unit });
         packingUsed.push({ name: line.item.name, qty: need, unit: line.item.unit });
       }
     }
@@ -464,6 +472,13 @@ export async function postProcess(
       if (valveItem) {
         // Valves are used from the Plant stock (issued from the Store on Store Material).
         const plant = await deptByCode("PLANT");
+        // Admins can switch negative Plant valve stock off under Settings.
+        if (!(await getSetting("valve_plant_negative")).value) {
+          const have = await storeItemBalance(tx, valveItem.id, plant.id);
+          if (have + 0.0001 < body.output_qty) {
+            throw new ApiError(`Plant stock of ${valveItem.name} is short. Pressed ${body.output_qty}, in the Plant ${Number(have.toFixed(3))}. Issue valves to the plant on Store Material first.`);
+          }
+        }
         await addLedger(tx, v.id, "STORE", valveItem.id, plant.id, { qtyOut: body.output_qty, unit: valveItem.unit || "PCS" });
         packingUsed.push({ name: valveItem.name, qty: body.output_qty, unit: valveItem.unit || "PCS" });
       } else {

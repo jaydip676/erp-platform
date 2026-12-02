@@ -61,6 +61,11 @@ async function sectionsOf(v: { id: number; voucherType: string }): Promise<strin
     }
     return [...out];
   }
+  if (v.voucherType === "ISSUE") {
+    const line = await prisma.stockLedger.findFirst({ where: { voucherId: v.id, itemType: "STORE" }, select: { itemId: true } });
+    const item = line ? await prisma.inventoryItem.findUnique({ where: { id: line.itemId }, select: { group: true } }) : null;
+    return [item?.group === POUCH ? "materials.pouchissue" : "materials.issue"];
+  }
   const s = VOUCHER_SECTION[v.voucherType];
   return s ? (Array.isArray(s) ? s : [s]) : [];
 }

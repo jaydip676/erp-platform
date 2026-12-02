@@ -30,7 +30,7 @@ export function ErrorScreen({
           <Link href="/" className="erp-btn erp-btn-secondary mt-0 text-center no-underline">Go to home</Link>
           {onRetry && (
             <button type="button" className="erp-btn mt-0" onClick={onRetry}>
-              Try again
+              Try Again
             </button>
           )}
         </div>

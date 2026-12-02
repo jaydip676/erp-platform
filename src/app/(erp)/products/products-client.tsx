@@ -403,7 +403,7 @@ export function ProductsClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin 
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <input className="erp-input mt-0 w-56" placeholder="Search size or valve" value={query} onChange={(e) => setQuery(e.target.value)} />
             {canAdd && (
-              <AddButton label="New product" onClick={openAdd} />
+              <AddButton label="New Product" onClick={openAdd} />
             )}
             {msg && <Notice text={msg} onDone={() => setMsg("")} />}
           </div>

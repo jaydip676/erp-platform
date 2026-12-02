@@ -154,7 +154,7 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
     const client = clients.find((c) => c.id === clientId);
     const ok = await confirm({
       title: `Dispatch to ${client?.name ?? "client"}?`,
-      confirm: "Post dispatch",
+      confirm: "Post Dispatch",
       body: (
         <ul className="space-y-1 text-sm">
           {lines.map((l) => (
@@ -313,7 +313,7 @@ export function DispatchClient({ perms = [] }: { perms?: string[] }) {
                 )}
                 <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[#f0f0f0] pt-4 sm:flex-row sm:justify-end [&>button]:m-0">
                   <button type="button" className="erp-btn erp-btn-secondary" onClick={() => setPicking(false)}>Cancel</button>
-                  <button type="button" className="erp-btn" disabled={!canAdd} onClick={addAndClose}>Add to dispatch</button>
+                  <button type="button" className="erp-btn" disabled={!canAdd} onClick={addAndClose}>Add To Dispatch</button>
                 </div>
               </Modal>
             )}

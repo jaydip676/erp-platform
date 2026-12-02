@@ -122,7 +122,7 @@ export function ActivityClient() {
           <p className="erp-hint !mb-0">Every add, change, delete and sign in, with who did it and when. Admin only. Entries cannot be edited or removed.</p>
         </div>
         <button type="button" className="erp-btn erp-btn-secondary mt-0 h-[38px]" onClick={exportCsv} disabled={!data?.total}>
-          Export to Excel
+          Export To Excel
         </button>
       </div>
 

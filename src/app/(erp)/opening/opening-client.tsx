@@ -90,11 +90,13 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
   const [masters, setMasters] = useState<BatchRow[]>([]);
   const [finals, setFinals] = useState<BatchRow[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [plantable, setPlantable] = useState<Set<number>>(new Set());
   const [loaded, setLoaded] = useState(false);
   const [dataReady, setDataReady] = useState(false);
 
   const loadLists = () => {
     api<Opening[]>("/api/opening-stock").then(setOpenings).catch(() => setOpenings([]));
+    api<number[]>("/api/opening-stock?plantable=1").then((r) => setPlantable(new Set(Array.isArray(r) ? r : []))).catch(() => undefined);
     api<Product[]>("/api/products").then((r) => setProducts(Array.isArray(r) ? r : [])).catch(() => undefined);
     api<StockRow[]>("/api/stock").then((r) => setStock(Array.isArray(r) ? r : [])).catch(() => setStock([]));
     api<{ batch_no: string }[]>("/api/batches?type=MASTER&all=1")
@@ -186,6 +188,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
       .reduce((sum, p) => sum + (have.get(`PRODUCT|${p.id}|${dept}`) ?? 0), 0);
   const haveRaw = (id: number) => have.get(`RAW|${id}|RAW`) ?? 0;
   const haveStore = (id: number) => have.get(`STORE|${id}|STORE`) ?? 0;
+  const havePlant = (id: number) => have.get(`STORE|${id}|PLANT`) ?? 0;
 
   const setOne = (key: string, value: string) => setQty((cur) => {
     const next = { ...cur };
@@ -209,7 +212,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
       if (!n) continue;
       const p = key.split("|");
       if (p[0] === "RAW") { lines.push({ kind: "RAW", item_id: Number(p[1]), qty: n }); summary.raw.rows++; summary.raw.total += n; }
-      else if (p[0] === "STORE") { lines.push({ kind: "STORE", item_id: Number(p[1]), qty: n }); summary.store.rows++; summary.store.total += n; }
+      else if (p[0] === "STORE" || p[0] === "PLANT") { lines.push({ kind: p[0], item_id: Number(p[1]), qty: n }); summary.store.rows++; summary.store.total += n; }
       else if (p[0] === "PRODUCT") {
         lines.push({ kind: "PRODUCT", department: p[1], size: p[2], valve: p[3] ?? "", brand: p[4] ?? "", qty: Math.round(n) });
         const t = deptTab[p[1]];
@@ -323,7 +326,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
       let k = 1; // row keys only need to differ from each other; rows added later use the clock
       for (const l of d.lines) {
         const kind = l.kind as string;
-        if (kind === "RAW" || kind === "STORE") nextQty[`${kind}|${l.item_id}`] = String(l.qty);
+        if (kind === "RAW" || kind === "STORE" || kind === "PLANT") nextQty[`${kind}|${l.item_id}`] = String(l.qty);
         else if (kind === "PRODUCT") {
           const dept = l.department as string;
           const key = dept === "EXTRUSION" ? `PRODUCT|EXTRUSION|${l.size}|` : dept === "FG" ? `PRODUCT|FG|${l.size}|${l.valve}|${l.brand}` : `PRODUCT|${dept}|${l.size}|${l.valve}`;
@@ -517,7 +520,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
         {tab === "raw" && (
           <div className="overflow-x-auto rounded-lg border border-[#e5e5e5]">
             <table className="erp-table m-0">
-              <thead><tr><th className="hidden lg:table-cell lg:w-28">Code</th><th>Raw material</th><th className="text-right lg:w-36"><span className="lg:hidden">In system</span><span className="hidden lg:inline">In system now</span></th><th className="text-right lg:w-36">Opening KG</th></tr></thead>
+              <thead><tr><th className="hidden lg:table-cell lg:w-28">Code</th><th>Raw material</th><th className="text-right lg:w-36"><span className="lg:hidden">Store / Plant</span><span className="hidden lg:inline">In System Now (Store / Plant)</span></th><th className="text-right lg:w-36">Opening KG</th></tr></thead>
               <tbody>
                 {materials.filter((m) => match(m.code, m.name)).map((m) => (
                   <tr key={m.id}>
@@ -535,7 +538,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
         {tab === "store" && (
           <div className="overflow-x-auto rounded-lg border border-[#e5e5e5]">
             <table className="erp-table m-0">
-              <thead><tr><th>Item</th><th className="hidden lg:table-cell lg:w-40">Type</th><th className="hidden lg:table-cell lg:w-20">Unit</th><th className="text-right lg:w-36"><span className="lg:hidden">In system</span><span className="hidden lg:inline">In system now</span></th><th className="text-right lg:w-36">Opening qty</th></tr></thead>
+              <thead><tr><th>Item</th><th className="hidden lg:table-cell lg:w-40">Type</th><th className="hidden lg:table-cell lg:w-20">Unit</th><th className="text-right lg:w-36"><span className="lg:hidden">In system</span><span className="hidden lg:inline">In system now</span></th><th className="text-right lg:w-36">In Store Qty</th><th className="text-right lg:w-36">In Plant Qty</th></tr></thead>
               <tbody>
                 {storeItems.filter((i) => match(i.name, i.group)).map((i) => (
                   <tr key={i.id}>
@@ -545,8 +548,11 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
                     </td>
                     <td className="hidden text-[#737373] lg:table-cell">{i.group === "Pouch Item" ? "Pouch Material" : "Store Item"}</td>
                     <td className="hidden text-[#737373] lg:table-cell">{i.unit}</td>
-                    {haveCell(haveStore(i.id))}
-                    <td className="text-right">{qtyInput(`STORE|${i.id}`, "0.001")}</td>
+                    <td className="text-right tabular-nums text-[#a3a3a3]">
+                      {plantable.has(i.id) ? `${haveStore(i.id) ? fmt(haveStore(i.id)) : "–"} / ${havePlant(i.id) ? fmt(havePlant(i.id)) : "–"}` : haveStore(i.id) ? fmt(haveStore(i.id)) : "–"}
+                    </td>
+                    <td className="text-right" data-label="In Store">{qtyInput(`STORE|${i.id}`, "0.001")}</td>
+                    <td className="text-right" data-label="In Plant">{plantable.has(i.id) ? qtyInput(`PLANT|${i.id}`, "0.001") : <span className="text-[#a3a3a3]">–</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -714,7 +720,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
             {posting ? <Busy>{editing ? "Saving…" : "Posting…"}</Busy> : editing ? `Save changes (${showDate(date)})` : `Post opening stock (${showDate(date)})`}
           </button>
           {editing && <button type="button" className="erp-btn erp-btn-secondary" onClick={closeEntry} disabled={posting}>Cancel</button>}
-          {!editing && filled.length > 0 && <button type="button" className="erp-btn erp-btn-secondary" onClick={clearDraft}>Clear all</button>}
+          {!editing && filled.length > 0 && <button type="button" className="erp-btn erp-btn-secondary" onClick={clearDraft}>Clear All</button>}
         </div>
       </div>
 
@@ -725,7 +731,7 @@ export function OpeningClient({ isAdmin, canDelete = isAdmin, canEdit = isAdmin 
       <div className="erp-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="m-0 text-base font-semibold">Posted opening entries</h3>
-          {isAdmin && <AddButton label="New opening stock" onClick={() => setEntering(true)} />}
+          {isAdmin && <AddButton label="New Opening Stock" onClick={() => setEntering(true)} />}
         </div>
         <p className="erp-hint">Open an entry to see every line.{canEdit ? " Edit corrects the figures." : ""}{canDelete ? " Remove takes it back out, as long as nothing from it has been used yet." : ""}</p>
         {openings.length === 0 && <p className="text-sm text-[#a3a3a3]">No opening stock posted yet.</p>}

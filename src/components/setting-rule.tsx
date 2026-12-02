@@ -5,7 +5,7 @@ import { api, ApiClientError } from "@/lib/client-api";
 import { useConfirm } from "@/components/confirm";
 
 type Setting = { value: boolean; updated_at: string | null; updated_by: string | null };
-export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit";
+export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit" | "valve_plant_negative";
 
 type Rule = {
   title: string;
@@ -32,11 +32,11 @@ export const RULES: Record<RuleKey, Rule> = {
     onText: "On: Actual KG consumed cannot be more than PCS × KG per piece + ExKg% (rounded up to a whole KG).",
     offText: "Off: any Actual KG consumed is accepted at Step 1.",
     warnWhen: false,
-    confirmOn: { title: "Turn the KG limit on?", body: "From the next Step 1 entry, Actual KG consumed is checked against PCS × KG per piece + ExKg% again.", confirm: "Turn on" },
+    confirmOn: { title: "Turn the KG limit on?", body: "From the next Step 1 entry, Actual KG consumed is checked against PCS × KG per piece + ExKg% again.", confirm: "Turn On" },
     confirmOff: {
       title: "Turn the KG limit off?",
       body: "Step 1 entries will accept any Actual KG consumed until you turn it back on. Entries already posted are not changed.",
-      confirm: "Turn off",
+      confirm: "Turn Off",
     },
     tag: "Admin",
     group: "Production · Step 1 Extrusion",
@@ -48,11 +48,11 @@ export const RULES: Record<RuleKey, Rule> = {
     onText: "On: pouches, nut/washer/cap, valve pins and bags are deducted when tubes are packed.",
     offText: "Off: Step 4 posts without deducting any packing items.",
     warnWhen: false,
-    confirmOn: { title: "Turn auto deduction on?", body: "From the next Step 4 entry, packing items are deducted from the packing store again.", confirm: "Turn on" },
+    confirmOn: { title: "Turn auto deduction on?", body: "From the next Step 4 entry, packing items are deducted from the packing store again.", confirm: "Turn On" },
     confirmOff: {
       title: "Turn auto deduction off?",
       body: "Step 4 entries will post without deducting pouches, nut/washer/cap, valve pins or bags until you turn it back on. Entries already posted are not changed.",
-      confirm: "Turn off",
+      confirm: "Turn Off",
     },
     tag: "Admin",
     group: "Production · Step 4 Packing",
@@ -67,15 +67,35 @@ export const RULES: Record<RuleKey, Rule> = {
     confirmOn: {
       title: "Allow negative stock for Pouch Items?",
       body: "Step 4 will post even when a pouch is short, and its stock can go below zero. Nut/Washer/Cap, Valve Pin and bags still need enough stock.",
-      confirm: "Allow negative stock",
+      confirm: "Allow Negative Stock",
     },
     confirmOff: {
       title: "Stop negative stock for Pouch Items?",
       body: "Step 4 will stop again when a pouch is short. Pouches already below zero stay negative until stock is received.",
-      confirm: "Stop negative stock",
+      confirm: "Stop Negative Stock",
     },
     tag: "Admin",
     group: "Inward Material · Pouch stock",
+  },
+  valve_plant_negative: {
+    title: "Valve in plant stock",
+    onLabel: "Allowed",
+    offLabel: "Not allowed",
+    onText: "Allowed: Step 2 (Press) can take valves below zero in the Plant stock. Issue valves to the plant to bring them back up.",
+    offText: "Not allowed: Step 2 (Press) stops when the Plant does not have enough of the selected valve.",
+    warnWhen: true,
+    confirmOn: {
+      title: "Allow negative valve stock in the Plant?",
+      body: "Step 2 will post even when the Plant is short of a valve, and the Plant stock can go below zero. Issue valves from the Store to bring it back up.",
+      confirm: "Allow Negative Stock",
+    },
+    confirmOff: {
+      title: "Stop negative valve stock in the Plant?",
+      body: "Step 2 will stop when the Plant does not have enough of the valve. Valves already below zero stay negative until more are issued.",
+      confirm: "Stop Negative Stock",
+    },
+    tag: "Admin",
+    group: "Production · Step 2 Press",
   },
 };
 

@@ -99,7 +99,7 @@ export function ReportsClient() {
             <DateInput className="erp-input w-40" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </label>
           <button type="button" className="erp-btn erp-btn-secondary mt-0 h-[38px]" onClick={exportCsv} disabled={!rows?.length}>
-            Export to Excel
+            Export To Excel
           </button>
         </div>
       </div>

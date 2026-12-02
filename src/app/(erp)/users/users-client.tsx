@@ -200,7 +200,7 @@ export function UsersClient({ meId }: { meId: number }) {
   }
 
   async function remove(u: User) {
-    if (!(await confirm({ title: `Delete ${u.username}?`, body: "They can never log in again and are removed from this list. Entries they posted stay in the records. This cannot be undone.", confirm: "Delete user", danger: true }))) return;
+    if (!(await confirm({ title: `Delete ${u.username}?`, body: "They can never log in again and are removed from this list. Entries they posted stay in the records. This cannot be undone.", confirm: "Delete User", danger: true }))) return;
     try {
       await api(`/api/users?id=${u.id}`, { method: "DELETE" });
       setMsg({ ok: true, text: `${u.username} deleted.` });

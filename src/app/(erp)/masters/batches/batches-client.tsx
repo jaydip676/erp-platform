@@ -256,7 +256,7 @@ export function BatchesClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin }
               </div>
             )}
           </div>
-          {canAdd && <AddButton label="New formula" onClick={() => setCreating(true)} />}
+          {canAdd && <AddButton label="New Formula" onClick={() => setCreating(true)} />}
         </div>
         {!ready && <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>}
         {ready && recipes.length === 0 && <p className="text-sm text-[#a3a3a3]">No formulas yet.</p>}
