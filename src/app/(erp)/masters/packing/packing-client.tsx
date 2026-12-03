@@ -9,7 +9,7 @@ import { Tabs } from "@/components/tabs";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
 import { isPackingPouch } from "@/lib/erp/units";
-import { ALL_SIZES, bagFamily, findFixedItem, isPerSizeItem, needsBrand } from "@/lib/erp/codes";
+import { ALL_SIZES, bagFamily, brandOptional, findFixedItem, isPerSizeItem, needsBrand } from "@/lib/erp/codes";
 
 type Grade = { id: number; name: string };
 type Item = { id: number; name: string; unit: string; group: string };
@@ -297,8 +297,7 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
             next[item.id] = [newRule({ brands, qty: "0", exportQty: "0" })];
           } else {
             const rules = rulesFromRows(mine);
-            // Auto items use one qty for every size, so they show as a single rule.
-            next[item.id] = rules.length ? (findFixedItem(item.name) ? [rules[0]] : rules) : [newRule()];
+            next[item.id] = rules.length ? rules : [newRule()];
           }
         }
       }
@@ -528,14 +527,15 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
       if (used && (rules[0]?.brands.length ?? 0) === 0) return "Choose at least one brand.";
       return "";
     }
-    const branded = needsBrand(item, isPackingPouch);
+    const optional = brandOptional(item);
+    const branded = needsBrand(item, isPackingPouch) || optional;
     const seen = new Set<string>();
     for (const r of rules) {
       if (r.sizes.length === 0) continue;
       if (r.qty.trim() === "" || !(Number(r.qty) >= 0)) return "Enter the domestic qty. Use 0 to deduct nothing.";
       if (r.exportQty.trim() === "" || !(Number(r.exportQty) >= 0)) return "Enter the export qty. Use 0 to deduct nothing.";
-      if (branded && r.brands.length === 0) return "Choose at least one brand for the selected sizes.";
-      for (const size of r.sizes) for (const b of branded ? r.brands : [0]) {
+      if (branded && !optional && r.brands.length === 0) return "Choose at least one brand for the selected sizes.";
+      for (const size of r.sizes) for (const b of branded && r.brands.length ? r.brands : [0]) {
         const k = `${size}|${b}`;
         if (seen.has(k)) return `${size} is in two rules. Keep it in one rule.`;
         seen.add(k);
@@ -552,7 +552,6 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
 
   async function save(item: Item): Promise<boolean> {
     const rules = drafts[item.id] ?? [];
-    const fixed = !!findFixedItem(item.name) && !isPerSizeItem(item.name);
     const issue = problem(item, rules);
     if (issue) {
       setNotes((n) => ({ ...n, [item.id]: { ok: false, text: issue } }));
@@ -567,8 +566,8 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
           rules: bagFamily(item.name)
             ? familyRules(item)
             : rules
-                .filter((r) => (fixed || r.sizes.length > 0) && (!isPerSizeItem(item.name) || Number(r.qty) > 0 || Number(r.exportQty) > 0))
-                .map((r) => ({ brand_ids: r.brands, sizes: fixed ? sizes : r.sizes, cons_qty: Number(r.qty), export_qty: Number(r.exportQty) })),
+                .filter((r) => r.sizes.length > 0 && (!isPerSizeItem(item.name) || Number(r.qty) > 0 || Number(r.exportQty) > 0))
+                .map((r) => ({ brand_ids: r.brands, sizes: r.sizes, cons_qty: Number(r.qty), export_qty: Number(r.exportQty) })),
         }),
       });
       setDirty((s) => {
@@ -623,8 +622,8 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
             )}
             {ordered.filter((it) => !isPerSizeItem(it.name)).map((item) => {
               const rules = drafts[item.id] ?? [];
-              const fixed = !!findFixedItem(item.name) && !isPerSizeItem(item.name);
-              const branded = needsBrand(item, isPackingPouch);
+              const optional = brandOptional(item);
+              const branded = needsBrand(item, isPackingPouch) || optional;
               const note = notes[item.id];
               const fam = bagFamily(item.name);
               const famSizes = fam ? Object.values(famDraft[fam] ?? {}).filter((v) => Number(v.qty) > 0 || Number(v.exportQty) > 0).length : 0;
@@ -634,7 +633,6 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
                     {i === 0 ? (
                       <>
                         {item.name}
-                        {fixed && <span className="ml-2 rounded-full bg-[#f5f5f5] px-2 py-0.5 text-[11px] font-semibold text-[#737373]">Auto</span>}
                         <span className="mt-0.5 block text-xs font-normal text-[#737373]">{item.group === "Pouch Item" ? "Pouch Material" : "Store Material"} · {item.unit}</span>
                       </>
                     ) : (
@@ -647,7 +645,7 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
                         options={brandOptions}
                         value={rule.brands.map(String)}
                         onChange={(v) => change(item.id, rule.key, { brands: v.map(Number) })}
-                        placeholder="Select brands"
+                        placeholder={optional ? "All brands" : "Select brands"}
                         noun="brands"
                         disabled={!isAdmin}
                       />
@@ -660,8 +658,6 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
                       <button type="button" className="text-left text-sm text-[#737373] underline-offset-2 hover:underline" onClick={() => setTab("outer")}>
                         {famSizes} size{famSizes === 1 ? "" : "s"} · set on the Bags tab ({fam})
                       </button>
-                    ) : fixed ? (
-                      <span className="text-sm text-[#737373]">All sizes ({sizes.length})</span>
                     ) : (
                       <MultiSelect
                         options={sizeOptions}
@@ -698,9 +694,9 @@ export function PackingClient({ isAdmin, canDelete = isAdmin }: { isAdmin: boole
                     />}
                   </td>
                   <td className="erp-stack-full">
-                    {isAdmin && ((canDelete && !fixed && rules.length > 1) || (i === rules.length - 1 && note)) && (
+                    {isAdmin && ((canDelete && rules.length > 1) || (i === rules.length - 1 && note)) && (
                       <div className="flex flex-wrap items-center gap-2">
-                        {canDelete && !fixed && rules.length > 1 && (
+                        {canDelete && rules.length > 1 && (
                           <IconAction kind="delete" label="Remove rule" onClick={() => removeRule(item.id, rule.key)} />
                         )}
                         {i === rules.length - 1 && note && <span className={`basis-full text-xs font-semibold ${note.ok ? "text-emerald-700" : "text-red-700"}`}>{note.text}</span>}

@@ -88,6 +88,12 @@ export function needsBrand(item: { name: string; group: string }, isPouchName: (
   return item.group === "Pouch Item" || isPouchName(item.name);
 }
 
+/**
+ * Nut/Washer/Cap and Valve Pin: pick their brands and sizes like any other item.
+ * Leaving the brands empty means every brand (the item is deducted whatever the brand).
+ */
+export const brandOptional = (item: { name: string }) => !!findFixedItem(item.name) && !isPerSizeItem(item.name);
+
 /** Groups the plant logic depends on by name. They cannot be deleted. */
 export const CORE_GROUPS = ["Raw Material", "Finished Goods", "Store Item"];
 

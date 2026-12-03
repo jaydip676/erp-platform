@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { jsonError } from "@/lib/api-route";
 import { prisma } from "@/lib/prisma";
 import { isPackingPouch } from "@/lib/erp/units";
-import { ALL_SIZES, FIXED_PACKING_ITEMS, STORE_GROUPS, findFixedItem, isPerSizeItem, needsBrand, nextNumericCode } from "@/lib/erp/codes";
+import { ALL_SIZES, FIXED_PACKING_ITEMS, STORE_GROUPS, brandOptional, findFixedItem, isPerSizeItem, needsBrand, nextNumericCode } from "@/lib/erp/codes";
 import { audited } from "@/lib/audit";
 
 const bodySchema = z.object({
@@ -111,12 +111,8 @@ async function ensureFixedItemsOnce() {
     if (perSizeIds.has(rule.itemId)) continue;
     for (const size of sizes) add(size, rule.itemId, rule.qualityGradeId, rule.consQty, rule.exportQty);
   }
-  // Outer Bags-100 and -50 are never added to sizes automatically; the user picks their sizes.
+  // Fixed items (nut/washer/cap, valve pin, outer bags) are no longer added to every size: the user picks their brands and sizes.
   const autoAdded: number[] = [];
-  for (const fixed of fixedIds) {
-    if (perSizeIds.has(fixed.id)) continue;
-    for (const size of sizes) add(size, fixed.id, null, fixed.qty, fixed.qty);
-  }
 
   // Remove the old automatic rows of Outer Bags-100/-50: every size, still at the default qty.
   for (const fixed of fixedIds) {
@@ -217,9 +213,6 @@ async function handleDELETE(req: Request) {
     const id = z.number().int().parse(Number(new URL(req.url).searchParams.get("id")));
     const row = await prisma.packingConsumption.findUnique({ where: { id }, include: { item: true } });
     if (!row) throw new Error("Packing item not found.");
-    if (findFixedItem(row.item.name) && !isPerSizeItem(row.item.name) && row.qualityGradeId == null) {
-      throw new Error(`${row.item.name} is fixed for every size and cannot be removed. You can change its quantity.`);
-    }
     await prisma.packingConsumption.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   } catch (e) {
@@ -246,14 +239,17 @@ async function handlePUT(req: Request) {
     const body = z.object({ item_id: z.number().int(), rules: z.array(ruleSchema) }).parse(await req.json());
     const item = await prisma.inventoryItem.findFirst({ where: { id: body.item_id, active: true, group: { in: STORE_GROUPS } } });
     if (!item) throw new Error("The item must be a Pouch Material or Store Item in Item Master.");
-    const branded = needsBrand(item, isPackingPouch);
+    const optional = brandOptional(item);
+    const branded = needsBrand(item, isPackingPouch) || optional;
     const grades = new Set((await prisma.qualityGrade.findMany({ where: { active: true }, select: { id: true } })).map((g) => g.id));
 
     const seen = new Set<string>();
     const data: { size: string; itemId: number; qualityGradeId: number | null; consQty: number; exportQty: number }[] = [];
     for (const rule of body.rules) {
       if (rule.sizes.length === 0) continue;
-      const brands = branded ? [...new Set(rule.brand_ids)] : [null];
+      let brands: (number | null)[] = branded ? [...new Set(rule.brand_ids)] : [null];
+      // Nut/Washer/Cap and Valve Pin: no brand selected means every brand.
+      if (optional && brands.length === 0) brands = [null];
       if (branded && brands.length === 0) throw new Error(`${item.name} needs at least one brand for the selected sizes.`);
       for (const id of brands) if (id != null && !grades.has(id)) throw new Error("Choose brands from Quality (Grade) Entry.");
       for (const size of [...new Set(rule.sizes)]) {
