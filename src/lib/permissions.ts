@@ -46,7 +46,8 @@ export const PERMISSION_PAGES: PermPage[] = [
     view: "process.view",
     items: [
       { base: "process.extrusion", label: "Step 1 · Extrusion", actions: VED },
-      { base: "process.curing", label: "Step 2 · Press", actions: VED },
+      { base: "process.curing", label: "Step 2.1 · Press", actions: VED },
+      { base: "process.defective", label: "Step 2.2 · Defective Green Tubes", actions: VED },
       { base: "process.inspection", label: "Step 3 · Inspection", actions: VED },
       { base: "process.packing", label: "Step 4 · Packing", actions: VED },
     ],
@@ -115,7 +116,7 @@ const KNOWN = new Set(ALL_PERMISSIONS);
 const DISPATCH_KINDS = ["fg", "master", "final", "raw", "store", "pouch"];
 /** Keys from before View / Add / Edit / Delete, mapped to the new ones ("see and post" became view + add). */
 function legacy(k: string): string[] {
-  if (/^(materials\.(raw|store|pouch)|mixing\.(master|final)|process\.(extrusion|curing|inspection|packing)|stock\.transfer)$/.test(k)) return [`${k}.view`, `${k}.add`];
+  if (/^(materials\.(raw|store|pouch)|mixing\.(master|final)|process\.(extrusion|curing|defective|inspection|packing)|stock\.transfer)$/.test(k)) return [`${k}.view`, `${k}.add`];
   if (k === "stock.departments") return ["stock.departments.view"];
   if (k === "rejections.view") return ["rejections.register.view"];
   if (k === "dispatch.post") return DISPATCH_KINDS.flatMap((d) => [`dispatch.${d}.view`, `dispatch.${d}.add`]);
@@ -157,7 +158,7 @@ export const VOUCHER_SECTION: Record<string, string | string[]> = {
   UNPACK: "stock.unpack",
   REPAIR: "rejections.repair",
   ISSUE: ["materials.issue", "materials.pouchissue"],
-  DEFECTIVE_GREEN: "process.curing",
+  DEFECTIVE_GREEN: "process.defective",
   PLANT_OPEN: "masters.opening",
   OPENING: "masters.opening",
   DISPATCH: DISPATCH_KINDS.map((d) => `dispatch.${d}`),

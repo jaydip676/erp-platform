@@ -17,7 +17,7 @@ export default async function ProcessPage() {
   }
   return (
     <>
-      <ProcessClient perms={perms} allowed={(["extrusion", "curing", "inspection", "packing"] as const).filter((t) => perms.includes(`process.${t}.view`))} />
+      <ProcessClient perms={perms} allowed={(["extrusion", "curing", "defective", "inspection", "packing"] as const).filter((t) => perms.includes(`process.${t}.view`))} />
     </>
   );
 }

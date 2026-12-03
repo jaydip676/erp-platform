@@ -23,11 +23,13 @@ type PackingRule = { quality_grade_id: number | null; quality_name: string; size
 type SizeSpec = { weight_kg: number; ex_kg: number };
 type Entry = { voucher_no: string; items: string; brand?: string; output: number; consumed_kg: number; rework_kg: number; final_weight_kg?: number | null; repair: number; second: number; scrap: number; notes: string | null; status: string };
 
-const STEP_NAME = { extrusion: "Extrusion", curing: "Press", inspection: "Inspection", packing: "Packing" } as const;
+const STEP_NAME = { extrusion: "Extrusion", curing: "Press", defective: "Defective", inspection: "Inspection", packing: "Packing" } as const;
+const STEP_NO = { extrusion: "1", curing: "2.1", defective: "2.2", inspection: "3", packing: "4" } as const;
 
 const STAGES = [
   ["extrusion", "1. Final Batch to Extrusion"],
-  ["curing", "2. Green tubes to Press"],
+  ["curing", "2.1 Green tubes to Press"],
+  ["defective", "2.2 Defective Green Tubes"],
   ["inspection", "3. Inspection — to Quality Approved (Unpacked)"],
   ["packing", "4. Packing — to Finished Goods"],
 ] as const;
@@ -132,7 +134,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
   }, [size, valveOptions.join("|")]);
 
   useEffect(() => {
-    if (stage === "extrusion" || (stage !== "curing" && !productId) || (stage === "curing" && !size)) {
+    if (stage === "extrusion" || stage === "defective" || (stage !== "curing" && !productId) || (stage === "curing" && !size)) {
       setWip(null);
       return;
     }
@@ -152,7 +154,7 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
     api<Record<string, number>>("/api/wip?counts=1").then(setWaiting).catch(() => setWaiting({}));
   }, [posted]);
   useEffect(() => {
-    if (!logDate) return;
+    if (!logDate || stage === "defective") return;
     api<Entry[]>(`/api/vouchers?type=${stage.toUpperCase()}&from=${logDate}&to=${logDate}&limit=200`)
       .then((r) => { setEntries(r); setEntriesReady(true); })
       .catch(() => { setEntries([]); setEntriesReady(true); });
@@ -259,11 +261,11 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist">
-        {STAGES.map(([id, label], i) => {
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5" role="tablist">
+        {STAGES.map(([id, label]) => {
           if (!allowed.includes(id)) return null;
           const on = id === stage;
-          const n = waiting[id];
+          const n = id === "defective" ? waiting.curing : waiting[id];
           return (
             <button
               key={id}
@@ -276,11 +278,11 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
               }}
               className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${on ? "border-[#171717] bg-[#171717] text-white" : "border-[#e5e5e5] bg-white text-[#171717] hover:bg-[#fafafa]"}`}
             >
-              <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${on ? "bg-white text-[#171717]" : "bg-[#f5f5f5] text-[#525252]"}`}>{i + 1}</span>
+              <span className={`grid h-7 min-w-7 shrink-0 place-items-center rounded-full px-1 text-xs font-bold ${on ? "bg-white text-[#171717]" : "bg-[#f5f5f5] text-[#525252]"}`}>{STEP_NO[id]}</span>
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold" title={label}>{STEP_NAME[id]}</span>
                 <span className={`block text-xs ${on ? "text-white/70" : "text-[#737373]"}`}>
-                  {n == null ? "…" : id === "extrusion" ? `${Number(n.toFixed(2)).toLocaleString("en-IN")} KG compound ready` : `${n.toLocaleString("en-IN")} PCS waiting`}
+                  {n == null ? "…" : id === "extrusion" ? `${Number(n.toFixed(2)).toLocaleString("en-IN")} KG compound ready` : id === "defective" ? `${n.toLocaleString("en-IN")} PCS green tubes` : `${n.toLocaleString("en-IN")} PCS waiting`}
                 </span>
               </span>
             </button>
@@ -288,6 +290,10 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
         })}
       </div>
 
+    {stage === "defective" ? (
+      <DefectiveGreen sizes={sizes} canAdd={canAdd} canEdit={canEdit} canDelete={canDelete} onPosted={() => setPosted((n) => n + 1)} />
+    ) : (
+    <>
     {canAdd ? (
     <div className="erp-panel">
       <h2 className="mb-1 text-lg font-semibold">{stageInfo[1].replace(/^\d+\.\s*/, "")}</h2>
@@ -500,10 +506,6 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
       </div>
     )}
 
-      {stage === "curing" && canAdd && (
-        <DefectiveGreen sizes={sizes} canEdit={canEdit} canDelete={canDelete} onPosted={() => setPosted((n) => n + 1)} />
-      )}
-
       <div className="erp-panel">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -565,6 +567,8 @@ export function ProcessClient({ allowed = STAGES.map(([id]) => id) as StageId[],
           </table>
         </div>
       </div>
+    </>
+    )}
     </div>
   );
 }

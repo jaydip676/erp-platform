@@ -9,7 +9,7 @@ import { audited } from "@/lib/audit";
 /** Standard KG per piece and green tubes in stock for a size (?size=). */
 export async function GET(req: Request) {
   try {
-    await requirePerm(req, "process.curing.view", "process.curing.add");
+    await requirePerm(req, "process.defective.view", "process.defective.add");
     const size = new URL(req.url).searchParams.get("size") ?? "";
     return NextResponse.json(await greenTubeInfo(size));
   } catch (e) {
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 
 async function handlePOST(req: Request) {
   try {
-    const u = await requirePerm(req, "process.curing.add");
+    const u = await requirePerm(req, "process.defective.add");
     const body = defectiveSchema.parse(await req.json());
     assertEntryDate(u, body.date);
     return NextResponse.json(await postDefectiveGreen(u, body));
