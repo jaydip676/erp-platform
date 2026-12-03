@@ -16,9 +16,12 @@ import { showDate, todayISO } from "@/lib/dates";
 import { GREEN_TUBE_TRANSFERS, splitByShare } from "@/lib/erp/transfer-map";
 
 type StockRow = { itemType: string; itemId: number; department: string; balance: number };
-type Product = { id: number; size: string; valve_type: string };
+let keySeq = 0;
+const nextKey = () => ++keySeq;
+
+type Product = { id: number; size: string; valve_type: string; brand?: string };
 type Transfer = { voucher_no: string; date: string; status: string; by: string; from_size: string; from_qty: number; to: { size: string; qty: number }[]; notes: string | null };
-type Target = { key: number; size: string; qty: string };
+type Target = { key: number; size: string; valve: string; qty: string };
 
 const byNumber = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
@@ -28,6 +31,8 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
   const dateOk = useDateAllowed();
   const confirm = useConfirm();
   const [sizes, setSizes] = useState<string[]>([]);
+  const [sizeValves, setSizeValves] = useState<Record<string, string[]>>({});
+  const [allValves, setAllValves] = useState<string[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [list, setList] = useState<Transfer[]>([]);
@@ -50,33 +55,54 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
     api<{ name: string; group: string }[]>("/api/masters/inventory?group=Finished%20Goods")
       .then((rows) => setSizes([...new Set((Array.isArray(rows) ? rows : []).map((r) => r.name).filter(Boolean))].sort(byNumber)))
       .catch(() => setSizes([]));
+    api<{ size: string; valve?: string }[]>("/api/catalog")
+      .then((rows) => {
+        const by: Record<string, string[]> = {};
+        for (const r of Array.isArray(rows) ? rows : []) {
+          const v = (r.valve ?? "").trim();
+          if (!r.size || !v) continue;
+          (by[r.size] ??= []);
+          if (!by[r.size].includes(v)) by[r.size].push(v);
+        }
+        setSizeValves(by);
+      })
+      .catch(() => setSizeValves({}));
+    api<{ name: string }[]>("/api/masters/inventory?group=Store%20Item")
+      .then((rows) => setAllValves([...new Set((Array.isArray(rows) ? rows : []).map((r) => r.name).filter(Boolean))].sort(byNumber)))
+      .catch(() => setAllValves([]));
   }, []);
 
-  // Green Tube PCS per size (green tubes have no valve).
+  // Unpacked tubes (after Step 3, waiting for Packing): PCS per size / valve.
   const green = useMemo(() => {
-    const sizeOf = new Map(products.filter((p) => !p.valve_type).map((p) => [p.id, p.size]));
+    const label = new Map(products.filter((p) => p.valve_type && !p.brand).map((p) => [p.id, `${p.size}|${p.valve_type}`]));
     const m = new Map<string, number>();
     for (const r of stock) {
-      if (r.itemType !== "PRODUCT" || r.department !== "EXTRUSION") continue;
-      const s = sizeOf.get(r.itemId);
-      if (s && r.balance > 0) m.set(s, (m.get(s) ?? 0) + r.balance);
+      if (r.itemType !== "PRODUCT" || r.department !== "QC") continue;
+      const k = label.get(r.itemId);
+      if (k && r.balance > 0) m.set(k, (m.get(k) ?? 0) + r.balance);
     }
     return m;
   }, [stock, products]);
-  const sources = [...green.keys()].sort(byNumber);
+  const sources = [...green.keys()].sort(byNumber); // "size|valve"
+  const [fromSize, fromValve] = from.split("|");
+  const showFrom = (k: string) => k.replace("|", " / ");
+  const valvesFor = (size: string) => (sizeValves[size]?.length ? sizeValves[size] : allValves);
+  // The valve a target size gets by default: the same valve when that size takes it, else its first valve.
+  const valveFor = (size: string, want: string) => { const o = valvesFor(size); return o.includes(want) ? want : (o[0] ?? want); };
   const available = green.get(from) ?? 0;
-  const suggested = GREEN_TUBE_TRANSFERS[from] ?? [];
+  const suggested = GREEN_TUBE_TRANSFERS[fromSize] ?? [];
 
   // Fill the target sizes from the usual split whenever the source changes, or the PCS while untouched.
-  const fill = (size: string, pcs: number) => {
+  const fill = (key: string, pcs: number) => {
+    const [size, valve] = key.split("|");
     const s = GREEN_TUBE_TRANSFERS[size] ?? [];
     const split = splitByShare(pcs, s.map((x) => x.share));
-    setTargets(s.length ? s.map((x, i) => ({ key: Date.now() + i, size: x.size, qty: pcs ? String(split[i]) : "" })) : [{ key: Date.now(), size: "", qty: pcs ? String(pcs) : "" }]);
+    setTargets(s.length ? s.map((x, i) => ({ key: nextKey(), size: x.size, valve: valveFor(x.size, valve), qty: pcs ? String(split[i]) : "" })) : [{ key: nextKey(), size: "", valve: "", qty: pcs ? String(pcs) : "" }]);
     setAuto(true);
   };
   useEffect(() => {
     if (!from && sources.length) {
-      const first = sources.find((s) => GREEN_TUBE_TRANSFERS[s]) ?? sources[0];
+      const first = sources.find((s) => GREEN_TUBE_TRANSFERS[s.split("|")[0]]) ?? sources[0];
       setFrom(first);
       setQty(String(green.get(first) ?? ""));
       fill(first, green.get(first) ?? 0);
@@ -84,11 +110,11 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources.join("|"), from]);
 
-  const chooseFrom = (size: string) => {
-    setFrom(size);
-    const pcs = green.get(size) ?? 0;
+  const chooseFrom = (key: string) => {
+    setFrom(key);
+    const pcs = green.get(key) ?? 0;
     setQty(pcs ? String(pcs) : "");
-    fill(size, pcs);
+    fill(key, pcs);
   };
   const changeQty = (value: string) => {
     setQty(value);
@@ -100,23 +126,32 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
   };
   const update = (key: number, patch: Partial<Target>) => {
     setAuto(false);
-    setTargets((cur) => cur.map((t) => (t.key === key ? { ...t, ...patch } : t)));
+    setTargets((cur) =>
+      cur.map((t) => {
+        if (t.key !== key) return t;
+        const next = { ...t, ...patch };
+        // A new size takes the source valve when it can, otherwise its first valve.
+        if (patch.size !== undefined) next.valve = valveFor(patch.size, fromValve || t.valve);
+        return next;
+      }),
+    );
   };
 
   const pcs = Math.floor(Number(qty) || 0);
-  const filled = targets.filter((t) => t.size && Number(t.qty) > 0);
+  const filled = targets.filter((t) => t.size && t.valve && Number(t.qty) > 0);
   const total = filled.reduce((s, t) => s + Math.floor(Number(t.qty)), 0);
   const issues: string[] = [];
-  if (!from) issues.push("Choose the size to transfer from.");
-  if (pcs <= 0) issues.push("Enter the PCS to transfer.");
-  else if (pcs > available) issues.push(`Only ${available} PCS of ${from} are in Green Tube stock.`);
-  if (filled.length === 0) issues.push("Choose at least one size to transfer to, with its PCS.");
-  if (targets.some((t) => t.size === from)) issues.push("A size cannot be transferred to itself.");
-  const chosen = targets.map((t) => t.size).filter(Boolean);
-  if (new Set(chosen).size !== chosen.length) issues.push("Each size can be listed once.");
-  if (pcs > 0 && filled.length > 0 && total !== pcs) issues.push(`The sizes add up to ${total} PCS, but ${pcs} PCS are being transferred. They must match.`);
+  if (!from) issues.push("Choose the size and valve to convert from.");
+  if (pcs <= 0) issues.push("Enter the PCS to convert.");
+  else if (pcs > available) issues.push(`Only ${available} PCS of ${showFrom(from)} are in Unpacked stock.`);
+  if (filled.length === 0) issues.push("Choose at least one size and valve to convert to, with its PCS.");
+  if (targets.some((t) => t.size === fromSize && t.valve === fromValve)) issues.push("A size and valve cannot be converted to itself.");
+  const chosen = targets.filter((t) => t.size).map((t) => `${t.size}|${t.valve}`);
+  if (new Set(chosen).size !== chosen.length) issues.push("Each size and valve can be listed once.");
+  if (pcs > 0 && filled.length > 0 && total !== pcs) issues.push(`The sizes add up to ${total} PCS, but ${pcs} PCS are being converted. They must match.`);
 
   const missing = suggested.filter((s) => !sizes.includes(s.size)).map((s) => s.size);
+  if (targets.some((t) => t.size && !t.valve)) issues.push("Choose the valve for every size.");
   const unknown = filled.filter((t) => !sizes.includes(t.size)).map((t) => t.size);
   if (unknown.length) issues.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} not in Item Master (Finished Goods). Add ${unknown.length === 1 ? "it" : "them"} there or choose another size.`);
 
@@ -126,9 +161,9 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
     try {
       const d = await api<{ voucher_no: string }>("/api/stock-transfer", {
         method: "POST",
-        body: JSON.stringify({ date, from_size: from, from_qty: pcs, to: filled.map((t) => ({ size: t.size, qty: Math.floor(Number(t.qty)) })), notes: notes || undefined }),
+        body: JSON.stringify({ date, from_size: fromSize, from_valve: fromValve, from_qty: pcs, to: filled.map((t) => ({ size: t.size, valve: t.valve, qty: Math.floor(Number(t.qty)) })), notes: notes || undefined }),
       });
-      setMsg({ ok: true, text: `${d.voucher_no} posted: ${pcs} PCS of ${from} moved to ${filled.map((t) => `${t.size} (${t.qty})`).join(", ")}.` });
+      setMsg({ ok: true, text: `${d.voucher_no} posted: ${pcs} PCS of ${showFrom(from)} converted to ${filled.map((t) => `${t.size} / ${t.valve} (${t.qty})`).join(", ")}.` });
       setNotes("");
       setFrom("");
       setEntering(false);
@@ -139,7 +174,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
   }
 
   async function remove(no: string) {
-    if (!(await confirm({ title: `Remove ${no}?`, body: "The PCS go back to the original size. This is refused if the new sizes were already used in the next step.", confirm: "Remove", danger: true }))) return;
+    if (!(await confirm({ title: `Remove ${no}?`, body: "The PCS go back to the original size. This is refused if the new sizes were already packed.", confirm: "Remove", danger: true }))) return;
     try {
       await api(`/api/stock-transfer?no=${encodeURIComponent(no)}`, { method: "DELETE" });
       setMsg({ ok: true, text: `${no} removed.` });
@@ -154,38 +189,38 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
     <div className="space-y-4">
       {msg && <Banner ok={msg.ok} onClose={() => setMsg(null)}>{msg.text}</Banner>}
       {canAdd && entering && (
-      <Modal title="New stock transfer" onClose={() => setEntering(false)} busy={posting} size="lg">
+      <Modal title="New size conversion" onClose={() => setEntering(false)} busy={posting} size="lg">
       <div>
-        <p className="erp-hint">Moves green tubes (after Step 1) from one size to one or more other sizes. The PCS taken out must equal the PCS added. Usual sizes are suggested first; any other size can be chosen.</p>
+        <p className="erp-hint">Moves unpacked tubes (after Step 3, waiting for Packing) from one size and valve to one or more others. The PCS taken out must equal the PCS added. Usual sizes are suggested first; any other size can be chosen.</p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <label className="erp-label">
             Date
             <DateInput className="erp-input" {...limits} value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="erp-label">
-            Transfer from (size)
+            Convert from (size / valve)
             <Select className="erp-input" value={from} onChange={(e) => chooseFrom(e.target.value)}>
-              {sources.length === 0 && <option value="">No green tubes in stock</option>}
+              {sources.length === 0 && <option value="">No unpacked tubes in stock</option>}
               {sources.map((s) => (
-                <option key={s} value={s}>{s} · {green.get(s)} PCS</option>
+                <option key={s} value={s}>{showFrom(s)} · {green.get(s)} PCS</option>
               ))}
             </Select>
           </label>
           <label className="erp-label">
-            PCS to transfer
+            PCS to convert
             <input className="erp-input" type="number" min={1} step={1} value={qty} placeholder="0" onChange={(e) => changeQty(e.target.value)} />
-            {from && <span className="mt-1 block text-xs font-normal text-[#737373]">{available} PCS of {from} available</span>}
+            {from && <span className="mt-1 block text-xs font-normal text-[#737373]">{available} PCS of {showFrom(from)} available</span>}
           </label>
         </div>
 
-        <div className="mt-4 text-sm font-semibold">Transfer to</div>
+        <div className="mt-4 text-sm font-semibold">Convert To</div>
         <div className="mt-2 space-y-2">
           {targets.map((t) => (
-            <div key={t.key} className="grid grid-cols-[1fr_9rem_2rem] items-center gap-2 md:max-w-xl">
+            <div key={t.key} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2 md:max-w-2xl md:grid-cols-[1fr_1fr_8rem_2rem]">
               <Select className="erp-input m-0" value={t.size} onChange={(e) => update(t.key, { size: e.target.value })}>
                 <option value="">Choose size…</option>
                 {suggested.length > 0 && (
-                  <optgroup label={`Usual for ${from}`}>
+                  <optgroup label={`Usual for ${fromSize}`}>
                     {suggested.map((s) => (
                       <option key={s.size} value={s.size} disabled={!sizes.includes(s.size)}>
                         {s.size}{sizes.includes(s.size) ? "" : " (not in Item Master)"}
@@ -194,12 +229,16 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
                   </optgroup>
                 )}
                 <optgroup label="Other sizes">
-                  {sizes.filter((s) => s !== from && !suggested.some((x) => x.size === s)).map((s) => (
+                  {sizes.filter((s) => s !== fromSize && !suggested.some((x) => x.size === s)).map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </optgroup>
               </Select>
-              <input className="erp-input m-0 text-right" type="number" min={1} step={1} placeholder="PCS" value={t.qty} onChange={(e) => update(t.key, { qty: e.target.value })} />
+              <Select className="erp-input m-0" value={t.valve} onChange={(e) => update(t.key, { valve: e.target.value })}>
+                <option value="">Valve…</option>
+                {(valvesFor(t.size).includes(t.valve) || !t.valve ? valvesFor(t.size) : [t.valve, ...valvesFor(t.size)]).map((v) => <option key={v} value={v}>{v}</option>)}
+              </Select>
+              <input className="erp-input m-0 text-right max-md:col-span-2" type="number" min={1} step={1} placeholder="PCS" value={t.qty} onChange={(e) => update(t.key, { qty: e.target.value })} />
               <button
                 type="button"
                 aria-label="Remove size"
@@ -212,7 +251,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="erp-btn erp-btn-secondary" onClick={() => { setAuto(false); setTargets((cur) => [...cur, { key: Date.now(), size: "", qty: "" }]); }}>
+            <button type="button" className="erp-btn erp-btn-secondary" onClick={() => { setAuto(false); setTargets((cur) => [...cur, { key: nextKey(), size: "", valve: "", qty: "" }]); }}>
               + Add size
             </button>
             {suggested.length > 0 && (
@@ -233,16 +272,16 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
           <div className="text-xs font-medium uppercase tracking-wide text-[#a3a3a3]">Will post</div>
           {pcs > 0 && from ? (
             <div className="mt-1 text-[#171717]">
-              <b>{pcs}</b> PCS of <b>{from}</b> out → {filled.length ? filled.map((t, i) => <span key={t.key}>{i ? ", " : ""}<b>{t.size}</b> {t.qty} PCS</span>) : "—"}
+              <b>{pcs}</b> PCS of <b>{showFrom(from)}</b> out → {filled.length ? filled.map((t, i) => <span key={t.key}>{i ? ", " : ""}<b>{t.size} / {t.valve}</b> {t.qty} PCS</span>) : "—"}
             </div>
           ) : (
-            <div className="mt-1 text-[#a3a3a3]">Choose a size and PCS to see the transfer.</div>
+            <div className="mt-1 text-[#a3a3a3]">Choose a size, valve and PCS to see the conversion.</div>
           )}
           {issues.length > 0 && pcs > 0 && <ul className="mt-1 list-disc pl-5 text-xs font-semibold text-rose-700">{issues.map((x) => <li key={x}>{x}</li>)}</ul>}
         </div>
         <div className="erp-sticky-bar lg:contents">
           <button type="button" className="erp-btn mt-3" onClick={postOnce} disabled={posting || issues.length > 0}>
-            {posting ? <Busy>Posting…</Busy> : "Post transfer"}
+            {posting ? <Busy>Posting…</Busy> : "Post conversion"}
           </button>
         </div>
       </div>
@@ -251,9 +290,9 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
 
       <div className="erp-panel">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="m-0 text-base font-semibold">Transfers on {showDate(logDate)}</h3>
+          <h3 className="m-0 text-base font-semibold">Size conversions on {showDate(logDate)}</h3>
           <label className="erp-label mt-0">Date<DateInput className="erp-input w-40" value={logDate} onChange={(e) => setLogDate(e.target.value)} /></label>
-          {canAdd ? <AddButton label="New Transfer" onClick={() => { setMsg(null); setEntering(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
+          {canAdd ? <AddButton label="New Conversion" onClick={() => { setMsg(null); setEntering(true); }} /> : <span className="text-xs text-[#a3a3a3]">View only</span>}
         </div>
         <div className="overflow-x-auto">
           <table className="erp-table">
@@ -261,7 +300,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
               <tr>
                 <th>Voucher</th>
                 <th className="w-28">Date</th>
-                <th>From</th>
+                <th>From (size / valve)</th>
                 <th className="text-right">PCS</th>
                 <th>To</th>
                 <th>Remarks</th>
@@ -269,7 +308,7 @@ export function TransferClient({ canAdd = false, canDelete = false }: { canAdd?:
               </tr>
             </thead>
             <tbody>
-              {list.filter((t) => t.date === logDate).length === 0 && <tr><td colSpan={7} className="py-6 text-center text-[#a3a3a3]">No transfers on {showDate(logDate)}.</td></tr>}
+              {list.filter((t) => t.date === logDate).length === 0 && <tr><td colSpan={7} className="py-6 text-center text-[#a3a3a3]">No size conversions on {showDate(logDate)}.</td></tr>}
               {list.filter((t) => t.date === logDate).map((t) => {
                 const voided = t.status === "VOID";
                 return (

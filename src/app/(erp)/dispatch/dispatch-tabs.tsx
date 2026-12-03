@@ -11,7 +11,7 @@ type Tab = "dispatch" | "transfer";
 export function DispatchTabs({ perms, initial }: { perms: string[]; initial?: string }) {
   const tabs = ([
     { id: "dispatch", label: "Dispatch", on: perms.some((k) => /^dispatch\.[a-z]+\.view$/.test(k)) },
-    { id: "transfer", label: "Stock Transfer", on: perms.includes("stock.transfer.view") },
+    { id: "transfer", label: "Size Conversion", on: perms.includes("stock.transfer.view") },
   ] as { id: Tab; label: string; on: boolean }[]).filter((t) => t.on);
   const [tab, setTab] = useState<Tab | undefined>(tabs.some((t) => t.id === initial) ? (initial as Tab) : tabs[0]?.id);
 

@@ -73,8 +73,8 @@ export const PERMISSION_PAGES: PermPage[] = [
       { base: "dispatch.store", label: "Store Material", actions: VED },
       { base: "dispatch.pouch", label: "Pouch Material", actions: VED },
       { base: "dispatch.clients", label: "Clients", actions: VED },
-      // Stock Transfer is a tab on the Dispatch page. Its keys keep the old "stock.transfer" name.
-      { base: "stock.transfer", label: "Stock Transfer", actions: VED },
+      // Size Conversion (was Stock Transfer) is a tab on the Dispatch page. Its keys keep the old "stock.transfer" name.
+      { base: "stock.transfer", label: "Size Conversion", actions: VED },
     ],
   },
   {

@@ -17,7 +17,7 @@ const SCREENS: [string, string][] = [
   ["final-batch", "Final batch"],
   ["process/", "Production"],
   ["dispatch", "Dispatch"],
-  ["stock-transfer", "Stock transfer"],
+  ["stock-transfer", "Size conversion"],
   ["repair-transfer", "Repair transfer"],
   ["vouchers", "Vouchers"],
   ["users", "Users & permissions"],

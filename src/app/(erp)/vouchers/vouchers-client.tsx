@@ -53,7 +53,7 @@ const TYPES: [string, string][] = [
   ["PACKING", "Packing"],
   ["OPENING", "Opening stock"],
   ["DISPATCH", "Dispatch"],
-  ["TRANSFER", "Stock transfer"],
+  ["TRANSFER", "Size conversion"],
   ["REPAIR", "Repair transfer"],
 ];
 

@@ -3,13 +3,13 @@ import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api-route";
 import { requireUser } from "@/lib/auth";
 import { assertEntryDate, assertVoucherRight } from "@/lib/erp/rights";
-import { listGreenTransfers, postGreenTransfer, transferSchema, voidGreenTransfer } from "@/lib/erp/transfer";
+import { listTransfers, postUnpackedTransfer, transferSchema, voidGreenTransfer } from "@/lib/erp/transfer";
 import { audited } from "@/lib/audit";
 
 export async function GET(req: Request) {
   try {
     await requirePerm(req, "stock.transfer.view");
-    return NextResponse.json(await listGreenTransfers());
+    return NextResponse.json(await listTransfers());
   } catch (e) {
     return jsonError(e);
   }
@@ -20,7 +20,7 @@ async function handlePOST(req: Request) {
     const u = await requirePerm(req, "stock.transfer.add");
     const body = transferSchema.parse(await req.json());
     assertEntryDate(u, body.date);
-    return NextResponse.json(await postGreenTransfer(u, body));
+    return NextResponse.json(await postUnpackedTransfer(u, body));
   } catch (e) {
     return jsonError(e);
   }
