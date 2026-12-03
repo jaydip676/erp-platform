@@ -18,6 +18,7 @@ const SCREENS: [string, string][] = [
   ["process/", "Production"],
   ["dispatch", "Dispatch"],
   ["stock-transfer", "Size conversion"],
+  ["unpack-fg", "Unpack finished goods"],
   ["repair-transfer", "Repair transfer"],
   ["vouchers", "Vouchers"],
   ["users", "Users & permissions"],

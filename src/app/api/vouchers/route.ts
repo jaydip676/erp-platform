@@ -26,6 +26,7 @@ const TYPE_PERMS: Record<string, string[]> = {
   PACKING: ["process.packing.view"],
   OPENING: ["masters.opening.view"],
   TRANSFER: ["stock.transfer.view"],
+  UNPACK: ["stock.unpack.view"],
   REPAIR: ["rejections.repair.view"],
   ISSUE: ["materials.issue.view", "materials.pouchissue.view"],
   PLANT_OPEN: ["masters.opening.view"],

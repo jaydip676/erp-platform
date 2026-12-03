@@ -9,6 +9,7 @@ import { deleteFinalBatch, deleteMasterBatch, deptByCode, isStage, postProcess }
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
 import { voidDispatch } from "@/lib/erp/dispatch";
 import { voidGreenTransfer } from "@/lib/erp/transfer";
+import { voidUnpack } from "@/lib/erp/unpack";
 import { voidOpening } from "@/lib/erp/opening";
 
 const STEPS = ["EXTRUSION", "CURING", "INSPECTION", "PACKING"];
@@ -30,6 +31,8 @@ export async function deleteVoucher(user: User, voucherNo: string) {
       return voidDispatch(user, voucherNo);
     case "TRANSFER":
       return voidGreenTransfer(user, voucherNo);
+    case "UNPACK":
+      return voidUnpack(user, voucherNo);
     case "OPENING":
       return voidOpening(user, voucherNo);
     default:

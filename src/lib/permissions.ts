@@ -75,6 +75,7 @@ export const PERMISSION_PAGES: PermPage[] = [
       { base: "dispatch.clients", label: "Clients", actions: VED },
       // Size Conversion (was Stock Transfer) is a tab on the Dispatch page. Its keys keep the old "stock.transfer" name.
       { base: "stock.transfer", label: "Size Conversion", actions: VED },
+      { base: "stock.unpack", label: "Unpack Finished Goods", actions: VED },
     ],
   },
   {
@@ -153,6 +154,7 @@ export const VOUCHER_SECTION: Record<string, string | string[]> = {
   INSPECTION: "process.inspection",
   PACKING: "process.packing",
   TRANSFER: "stock.transfer",
+  UNPACK: "stock.unpack",
   REPAIR: "rejections.repair",
   ISSUE: ["materials.issue", "materials.pouchissue"],
   DEFECTIVE_GREEN: "process.curing",
