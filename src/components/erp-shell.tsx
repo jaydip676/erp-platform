@@ -1,6 +1,7 @@
 import { ErpNav } from "@/components/erp-nav";
 import { LogoutButton } from "@/components/logout-button";
 import { NumberWheelGuard } from "@/components/number-wheel-guard";
+import { TableSort } from "@/components/table-sort";
 import { ConfirmProvider } from "@/components/confirm";
 import { MobileNav } from "@/components/mobile-nav";
 import { isAdmin, userPermissions } from "@/lib/access";
@@ -28,6 +29,7 @@ export function ErpShell({ user, title, children }: Props) {
   return (
     <div className="min-h-screen bg-[#f7f7f7]">
       <NumberWheelGuard />
+      <TableSort />
       <MobileNav title={title} perms={perms} admin={admin} name={name} sub={sub} initials={initials} />
       <aside className="fixed inset-y-0 left-0 hidden w-[240px] flex-col px-3 py-3 lg:flex">
         <div className="flex items-center gap-2.5 px-2 py-1.5">

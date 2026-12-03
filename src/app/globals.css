@@ -175,6 +175,34 @@ textarea.erp-input {
   white-space: nowrap;
 }
 
+/* Click a column heading to sort the list by it (see components/table-sort.tsx). */
+.erp-table thead th:not(:empty) {
+  cursor: pointer;
+  user-select: none;
+}
+.erp-table thead th:not(:empty):hover {
+  color: #171717;
+}
+.erp-table thead th[data-sort] {
+  color: #171717;
+}
+/* Two small crisp arrows on every sortable heading, faint until chosen; the active direction shows in full. */
+.erp-table thead th:not(:empty)::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 9px;
+  margin-left: 6px;
+  vertical-align: -1px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 11'%3E%3Cpath d='M3 .4 5.6 3.6H.4z' fill='%23171717' opacity='.25'/%3E%3Cpath d='M3 10.6 5.6 7.4H.4z' fill='%23171717' opacity='.25'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.erp-table thead th[data-sort="asc"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 11'%3E%3Cpath d='M3 .4 5.6 3.6H.4z' fill='%23171717' opacity='1'/%3E%3Cpath d='M3 10.6 5.6 7.4H.4z' fill='%23171717' opacity='.25'/%3E%3C/svg%3E");
+}
+.erp-table thead th[data-sort="desc"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 11'%3E%3Cpath d='M3 .4 5.6 3.6H.4z' fill='%23171717' opacity='.25'/%3E%3Cpath d='M3 10.6 5.6 7.4H.4z' fill='%23171717' opacity='1'/%3E%3C/svg%3E");
+}
+
 .erp-table tbody tr:hover {
   background: #fafafa;
 }

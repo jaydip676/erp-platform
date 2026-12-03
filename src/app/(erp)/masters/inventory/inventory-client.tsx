@@ -107,7 +107,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
     [row.code, row.name, row.unit, row.group, alterLabel(row), row.marking, row.item_size, row.quality, row.mfg_use, row.cons_qty ? String(row.cons_qty) : "", row.alt_unit]
       .join(" ")
       .toLowerCase();
-  const shown = itemRows.filter((row) => (group === "all" || row.group === group) && (words.length === 0 || words.every((w) => searchText(row).includes(w))));
+  const shown = itemRows.filter((row) => (group === "all" || row.group === group) && (words.length === 0 || words.every((w) => searchText(row).includes(w)))).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
 
   function reset() {
     setEditing(null);
@@ -343,7 +343,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
         <table className="erp-table max-lg:!hidden">
           <thead>
             <tr>
-              {["Material Code", "Material Name", "Unit", "Alter Unit", "Group", ""].map((h) => <th key={h || "edit"}>{h}</th>)}
+              {["Material Code", "Material Name", "Unit", "Alter Unit", "Group", ""].map((h) => <th key={h || "edit"} data-sort={h === "Material Name" ? "asc" : undefined}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
