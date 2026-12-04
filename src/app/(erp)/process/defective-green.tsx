@@ -12,12 +12,24 @@ import { SkeletonRows } from "@/components/skeleton";
 import { api, ApiClientError } from "@/lib/client-api";
 import { showDate, todayISO } from "@/lib/dates";
 
-type Info = { weight_kg: number; balance: number };
+type Info = { weight_kg: number; balance: number; room: { batch_no: string; room_kg: number }[]; room_kg: number };
 type Entry = { voucher_no: string; items: string; output: number; consumed_kg: number; notes: string | null; status: string; date: string };
+
+function plan(room: { batch_no: string; room_kg: number }[], kg: number) {
+  const out: { batch_no: string; kg: number }[] = [];
+  let left = kg;
+  for (const r of room) {
+    if (left <= 0.00005) break;
+    const k = Math.min(r.room_kg, left);
+    out.push({ batch_no: r.batch_no, kg: Number(k.toFixed(4)) });
+    left -= k;
+  }
+  return out;
+}
 
 const num = (n: number) => Number(n.toFixed(3)).toLocaleString("en-IN");
 
-/** Step 2.2: green tubes found defective are taken out of the green stock and their compound goes to FB-DEFECTIVE. */
+/** Step 2.2: green tubes found defective are taken out of the green stock and their compound goes back to the final batches they were made from. */
 export function DefectiveGreen({ sizes, canAdd, canEdit, canDelete, onPosted }: { sizes: string[]; canAdd: boolean; canEdit: boolean; canDelete: boolean; onPosted: () => void }) {
   const limits = useDateLimits();
   const dateOk = useDateAllowed();
@@ -76,11 +88,11 @@ export function DefectiveGreen({ sizes, canAdd, canEdit, canDelete, onPosted }: 
     setErr("");
     setBusy(true);
     try {
-      const d = await api<{ voucher_no: string; qty: number; kg: number; batch_no: string }>(editing ? `/api/defective-green?no=${encodeURIComponent(editing.voucher_no)}` : "/api/defective-green", {
+      const d = await api<{ voucher_no: string; qty: number; kg: number; returned: { batch_no: string; kg: number }[] }>(editing ? `/api/defective-green?no=${encodeURIComponent(editing.voucher_no)}` : "/api/defective-green", {
         method: editing ? "PATCH" : "POST",
         body: JSON.stringify({ date, size, qty: pcs, notes: notes.trim() || undefined }),
       });
-      setMsg({ ok: true, text: `${editing ? `${editing.voucher_no} changed. It is now ` : ""}${d.voucher_no} saved: ${num(d.qty)} defective green tubes of ${size} taken out. ${num(d.kg)} KG added to ${d.batch_no}.` });
+      setMsg({ ok: true, text: `${editing ? `${editing.voucher_no} changed. It is now ` : ""}${d.voucher_no} saved: ${num(d.qty)} defective green tubes of ${size} taken out. ${num(d.kg)} KG went back to ${d.returned.map((r) => `${r.batch_no} (${num(r.kg)})`).join(", ")}.` });
       setQty("");
       setNotes("");
       setEditing(null);
@@ -101,7 +113,7 @@ export function DefectiveGreen({ sizes, canAdd, canEdit, canDelete, onPosted }: 
       {canAdd && (
         <div className="erp-panel">
           <h2 className="mb-1 text-lg font-semibold">{editing ? `Edit ${editing.voucher_no}` : "Defective Green Tubes"}</h2>
-          <p className="erp-hint">Defective green tubes leave the green tube stock. Their KG (PCS × the size&apos;s standard KG) goes back as compound into the FB-DEFECTIVE final batch, to be used again at Step 1.</p>
+          <p className="erp-hint">Defective green tubes leave the green tube stock. Their KG (PCS × the size&apos;s standard KG) goes back as compound into the final batches this size was made from (the last batch used first), to be used again at Step 1.</p>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <label className="erp-label mt-0">
               Date
@@ -145,7 +157,9 @@ export function DefectiveGreen({ sizes, canAdd, canEdit, canDelete, onPosted }: 
             {pcs > 0 && info ? (
               <div className="mt-1">
                 {num(pcs)} PCS of {size} leave the green tube stock{pcs > available ? <span className="ml-2 font-medium text-rose-700">Only {num(available)} available</span> : null}. {num(kg)} KG
-                ({info.weight_kg} KG each) go into FB-DEFECTIVE.
+                ({info.weight_kg} KG each) go back to the original batches:{" "}
+                {plan(info.room, kg).map((r) => `${r.batch_no} (${num(r.kg)})`).join(", ") || "none"}.
+                {kg > info.room_kg + 0.0005 ? <span className="ml-2 font-medium text-rose-700">Only {num(info.room_kg)} KG can go back.</span> : null}
               </div>
             ) : (
               <div className="mt-1 text-[#a3a3a3]">Enter the defective PCS to see what will be posted.</div>

@@ -22,6 +22,46 @@ export async function assertDefective(voucherNo: string) {
   if (!v || v.voucherType !== "DEFECTIVE_GREEN") throw new ApiError("Defective green tubes entry not found", 404);
 }
 
+type Db = Pick<typeof prisma, "voucher" | "batch" | "stockLedger">;
+
+/**
+ * Where defective compound can go back to: the final batches this size was extruded from, newest run first
+ * and the last batch drawn first. Each batch can take back only what this size drew from it, less what
+ * earlier defective entries already returned, and never more than its own total.
+ */
+export async function returnRoom(db: Db, productId: number): Promise<{ id: number; batch_no: string; room_kg: number }[]> {
+  const [ext, defs] = await Promise.all([
+    db.voucher.findMany({
+      where: { voucherType: "EXTRUSION", productId, status: { not: "VOID" } },
+      orderBy: [{ voucherDate: "desc" }, { id: "desc" }],
+      select: { stockLedgers: { where: { itemType: "BATCH" }, orderBy: { id: "desc" }, select: { itemId: true, qtyIn: true, qtyOut: true } } },
+    }),
+    db.voucher.findMany({
+      where: { voucherType: "DEFECTIVE_GREEN", productId, status: { not: "VOID" } },
+      select: { stockLedgers: { where: { itemType: "BATCH" }, select: { itemId: true, qtyIn: true } } },
+    }),
+  ]);
+  const order: number[] = [];
+  const drawn = new Map<number, number>();
+  for (const v of ext) {
+    for (const l of v.stockLedgers) {
+      if (!drawn.has(l.itemId)) order.push(l.itemId);
+      drawn.set(l.itemId, (drawn.get(l.itemId) ?? 0) + Number(l.qtyOut) - Number(l.qtyIn));
+    }
+  }
+  for (const v of defs) for (const l of v.stockLedgers) drawn.set(l.itemId, (drawn.get(l.itemId) ?? 0) - Number(l.qtyIn));
+  if (order.length === 0) return [];
+  const rows = await db.batch.findMany({ where: { id: { in: order }, status: { not: "DELETED" }, batchNo: { not: DEFECT_BATCH } } });
+  const out: { id: number; batch_no: string; room_kg: number }[] = [];
+  for (const id of order) {
+    const b = rows.find((r) => r.id === id);
+    if (!b) continue;
+    const room = Math.min(drawn.get(id) ?? 0, Number(b.totalKg) - Number(b.availableKg));
+    if (room > 0.0005) out.push({ id, batch_no: b.batchNo, room_kg: r4(room) });
+  }
+  return out;
+}
+
 export async function greenTubeInfo(size: string) {
   const [specs, product, dept] = await Promise.all([
     prisma.catalogItem.findMany({ where: { size, active: true } }),
@@ -30,12 +70,20 @@ export async function greenTubeInfo(size: string) {
   ]);
   const weight = specs.find((s) => s.weightKg > 0)?.weightKg ?? 0;
   const balance = product ? await productBalance(prisma, product.id, dept.id) : 0;
-  return { size, weight_kg: weight, balance, product_id: product?.id ?? null };
+  const room = product ? await returnRoom(prisma, product.id) : [];
+  return {
+    size,
+    weight_kg: weight,
+    balance,
+    product_id: product?.id ?? null,
+    room: room.map((r) => ({ batch_no: r.batch_no, room_kg: r.room_kg })),
+    room_kg: r4(room.reduce((t, r) => t + r.room_kg, 0)),
+  };
 }
 
 /**
- * Takes defective green tubes out of the green tube stock and puts their compound back as KG
- * (PCS × standard KG per piece) into the single FB-DEFECTIVE final batch, ready to be used again at Step 1.
+ * Takes defective green tubes out of the green tube stock and puts their compound back (PCS × standard KG
+ * per piece) into the final batches that size was made from. Nothing is posted to FB-DEFECTIVE any more.
  */
 export async function postDefectiveGreen(user: User, body: z.infer<typeof defectiveSchema>, replaces?: string) {
   const info = await greenTubeInfo(body.size);
@@ -51,13 +99,20 @@ export async function postDefectiveGreen(user: User, body: z.infer<typeof defect
     const have = await productBalance(tx, info.product_id!, ext.id);
     if (have + 0.0001 < body.qty) throw new ApiError(`Only ${have} green tubes of ${body.size} are available.`);
 
-    const existing = await tx.batch.findUnique({ where: { batchNo: DEFECT_BATCH } });
-    const batch = existing
-      ? await tx.batch.update({
-          where: { id: existing.id },
-          data: { totalKg: r4(Number(existing.totalKg) + kg), availableKg: r4(Number(existing.availableKg) + kg), status: "READY" },
-        })
-      : await tx.batch.create({ data: { batchNo: DEFECT_BATCH, batchType: "FINAL", totalKg: kg, availableKg: kg, status: "READY" } });
+    const room = await returnRoom(tx, info.product_id!);
+    if (room.length === 0) throw new ApiError(`${body.size} has no extrusion history, so there is no final batch to return the compound to.`);
+    const space = r4(room.reduce((t, r) => t + r.room_kg, 0));
+    if (space + 0.0005 < kg) {
+      throw new ApiError(`${kg} KG cannot go back: the batches ${body.size} was made from can take back only ${space} KG.`);
+    }
+    const give: { id: number; batch_no: string; kg: number }[] = [];
+    let left = kg;
+    for (const r of room) {
+      if (left <= 0.00005) break;
+      const k = r4(Math.min(r.room_kg, left));
+      give.push({ id: r.id, batch_no: r.batch_no, kg: k });
+      left = r4(left - k);
+    }
 
     const v = await tx.voucher.create({
       data: {
@@ -66,7 +121,7 @@ export async function postDefectiveGreen(user: User, body: z.infer<typeof defect
         voucherDate: date,
         departmentId: ext.id,
         productId: info.product_id,
-        batchId: batch.id,
+        batchId: give[0].id,
         inputQty: have,
         outputQty: body.qty,
         consumedKg: kg,
@@ -75,7 +130,11 @@ export async function postDefectiveGreen(user: User, body: z.infer<typeof defect
       },
     });
     await addLedger(tx, v.id, "PRODUCT", info.product_id!, ext.id, { qtyOut: body.qty, unit: "PCS" });
-    await addLedger(tx, v.id, "BATCH", batch.id, fin.id, { qtyIn: kg, unit: "KG" });
-    return { voucher_no: v.voucherNo, qty: body.qty, kg, batch_no: DEFECT_BATCH };
+    for (const g of give) {
+      const b = await tx.batch.findUniqueOrThrow({ where: { id: g.id } });
+      await tx.batch.update({ where: { id: g.id }, data: { availableKg: r4(Number(b.availableKg) + g.kg), status: "READY" } });
+      await addLedger(tx, v.id, "BATCH", g.id, fin.id, { qtyIn: g.kg, unit: "KG" });
+    }
+    return { voucher_no: v.voucherNo, qty: body.qty, kg, returned: give.map((g) => ({ batch_no: g.batch_no, kg: g.kg })) };
   });
 }
