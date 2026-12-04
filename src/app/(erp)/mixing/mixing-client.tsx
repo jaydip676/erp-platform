@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/confirm";
 import { todayISO } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
-import { defectiveLast, isManualTag, drawInOrder, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
+import { defectiveLast, isManualTag, planMasterDraw, finalGroup, formulaTag, masterGroup } from "@/lib/erp/codes";
 
 type Material = { id: number; code: string; name: string; stock_kg: number };
 type Batch = { id: number; batch_no: string; available_kg: number; total_kg: number; date?: string; from?: string | null };
@@ -176,8 +176,15 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const [materials, setMaterials] = useState<Material[]>([]);
   // Admin setting: raw materials may go below zero when mixing.
   const [rawNegative, setRawNegative] = useState(false);
+  // Admin setting: a final batch may take more master KG than is left (the shortage goes below zero).
+  const [masterNegative, setMasterNegative] = useState(false);
   useEffect(() => {
-    api<{ raw_allow_negative?: { value: boolean } }>("/api/settings").then((r) => setRawNegative(!!r.raw_allow_negative?.value)).catch(() => undefined);
+    api<{ raw_allow_negative?: { value: boolean }; master_allow_negative?: { value: boolean } }>("/api/settings")
+      .then((r) => {
+        setRawNegative(!!r.raw_allow_negative?.value);
+        setMasterNegative(!!r.master_allow_negative?.value);
+      })
+      .catch(() => undefined);
   }, []);
   const [masters, setMasters] = useState<Batch[]>([]);
   const [ready, setReady] = useState(false);
@@ -272,7 +279,10 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
       available_kg: batches.reduce((sum, b) => sum + b.available_kg, 0),
     }));
   }, [masters]);
-  const selected = groups.find((g) => g.group === masterGrp);
+  // Every master batch of the chosen group, oldest first, with the ones used up: room below zero depends on their KG.
+  const roomBatches = useMemo(() => allMasters.filter((b) => masterGroup(b.batch_no) === masterGrp).sort((x, y) => x.id - y.id), [allMasters, masterGrp]);
+  // With the switch on, a group whose batches are all used up can still be chosen.
+  const selected = groups.find((g) => g.group === masterGrp) ?? (masterNegative && roomBatches.length ? { group: masterGrp, batches: [] as Batch[], available_kg: 0 } : undefined);
 
   // The user picks the master batch formula; its final formula is fixed (one final per master).
   const finalFormula = finalFor(masterGrp, formulas, finalFormulas);
@@ -396,13 +406,16 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
   const finalExtra = finalLines.reduce((sum, l) => sum + (Number(l.kg) > 0 ? Number(l.kg) : 0), 0);
   const finalCheck = checkLines(finalLines, materials, true, finalTimes, rawNegative);
   const finalIssues: string[] = [];
+  // How the KG is taken: batches with KG first (oldest first), then below zero on the newest batch first.
+  const masterPlan = planMasterDraw(roomBatches.length ? roomBatches : selected?.batches ?? [], (finalFormulas.find((f) => f.id === finalFormulaId)?.master_kg ?? 60) * finalTimes, masterNegative);
   // The master KG per batch is set on the final formula in Batch Master (60 when no formula is chosen).
   const masterKgNum = finalFormulas.find((f) => f.id === finalFormulaId)?.master_kg ?? 60;
   const masterKg = String(masterKgNum);
   if (selectedOpt && !selectedOpt.linked) finalIssues.push(`${selectedOpt.label} has no final formula yet. Link one in Batch Master.`);
   else if (!selected) finalIssues.push(masterGrp ? `No ready ${selectedOpt?.label ?? masterGrp} master batch.` : "Choose the master batch formula.");
   if (masterKg.trim() === "" || !(masterKgNum > 0)) finalIssues.push("Enter the final KG per batch.");
-  else if (selected && masterKgNum * finalTimes > selected.available_kg + 0.0005) finalIssues.push(`${finalTimes} batch${finalTimes === 1 ? "" : "es"} need ${kgText(masterKgNum * finalTimes)} KG but only ${kgText(selected.available_kg)} KG is left in ${selectedOpt?.label ?? selected.group}.`);
+  else if (selected && !masterNegative && masterKgNum * finalTimes > selected.available_kg + 0.0005) finalIssues.push(`${finalTimes} batch${finalTimes === 1 ? "" : "es"} need ${kgText(masterKgNum * finalTimes)} KG but only ${kgText(Math.max(selected.available_kg, 0))} KG is left in ${selectedOpt?.label ?? selected.group}.`);
+  else if (selected && masterNegative && masterPlan.short > 0.0005) finalIssues.push(`${selectedOpt?.label ?? selected.group} is short by ${kgText(masterPlan.short)} KG more than it can go below zero. Make more master batches first.`);
   if (!fqOk) finalIssues.push("No. of Batch must be a whole number from 1 to 50.");
   if (finalCheck.short > 0) finalIssues.push(`${finalCheck.short} additional material${finalCheck.short === 1 ? " is" : "s are"} short on stock.`);
   if (finalCheck.bad > 0) finalIssues.push(`Fix ${finalCheck.bad} highlighted line${finalCheck.bad === 1 ? "" : "s"}.`);
@@ -546,7 +559,7 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
                           <IconAction kind="delete" label="Delete" onClick={() => removeMaster(b)} />
                         </>
                       )}
-                      {Math.abs(b.available_kg - b.total_kg) >= 0.0005 && <span className="text-[11px] font-semibold text-[#a3a3a3]">{b.available_kg <= 0.0005 ? "Used up" : "In use"}</span>}
+                      {Math.abs(b.available_kg - b.total_kg) >= 0.0005 && <span className="text-[11px] font-semibold text-[#a3a3a3]">{b.available_kg < -0.0005 ? "Below zero" : b.available_kg <= 0.0005 ? "Used up" : "In use"}</span>}
                     </div>
                   </td>
                 </tr>
@@ -570,13 +583,13 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
               {masterOptions.length === 0 && <option value="">No master formula</option>}
               {masterOptions.map((o) => (
                 <option key={o.group} value={o.group}>
-                  {o.label} · {o.kg > 0 ? `${kgText(o.kg)} KG ready` : "none ready"}
+                  {o.label} · {o.kg > 0 ? `${kgText(o.kg)} KG ready` : o.kg < 0 ? `${kgText(o.kg)} KG (below zero)` : "none ready"}
                 </option>
               ))}
             </Select>
             {selected && (
               <span className="mt-1 block text-xs font-normal text-[#737373]">
-                {selected.batches.length} batch{selected.batches.length === 1 ? "" : "es"}: {kgText(selected.available_kg)} KG available
+                {selected.batches.length} batch{selected.batches.length === 1 ? "" : "es"}: {kgText(selected.available_kg)} KG available{masterNegative ? " · can go below zero" : ""}
               </span>
             )}
           </label>
@@ -603,10 +616,11 @@ export function MixingClient({ allowed = ["master", "final"], perms = [] }: { al
         {selected && masterKgNum > 0 && (
           <div className="mt-3 rounded-lg border border-[#e5e5e5] bg-[#fafafa] px-3 py-2 text-sm text-[#404040]">
             <span className="font-semibold">Taken from:</span>{" "}
-            {drawInOrder(selected.batches, masterKgNum * finalTimes).out.map((d, i) => (
+            {masterPlan.out.map((d, i) => (
               <span key={d.batch.id}>
                 {i > 0 && " → "}
                 {d.batch.batch_no} <b>{kgText(d.kg)} KG</b>
+                {d.below > 0.0005 && <span className="font-semibold text-amber-700"> ({kgText(d.below)} KG below zero)</span>}
               </span>
             ))}
           </div>

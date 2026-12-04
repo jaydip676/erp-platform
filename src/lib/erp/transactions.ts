@@ -9,7 +9,7 @@ import { allowedConsumedKg, maxConsumedKg } from "@/lib/erp/extrusion-limit";
 import { getSetting } from "@/lib/erp/settings";
 import type { User } from "@prisma/client";
 import { reverseVoucherTx } from "@/lib/erp/voucher-reverse";
-import { STORE_GROUPS, drawInOrder, finalGroup, formulaTag, masterGroup, MANUAL_TAG } from "@/lib/erp/codes";
+import { STORE_GROUPS, drawInOrder, finalGroup, formulaTag, masterGroup, planMasterDraw, MANUAL_TAG } from "@/lib/erp/codes";
 import { assertFinalLink } from "@/lib/erp/final-link";
 
 type Tx = Prisma.TransactionClient;
@@ -206,15 +206,17 @@ export async function postFinalBatch(
   const rd = await deptByCode("RAW");
 
   return prisma.$transaction(async (tx) => {
-    // Every ready batch of the group, oldest first (MB-V2-...-0001 before 0002).
-    const ready = await tx.batch.findMany({
-      where: { batchType: "MASTER", status: "READY", availableKg: { gt: 0 } },
+    // Every master batch of the group, oldest first (MB-V2-...-0001 before 0002). Batches below zero are kept in the list.
+    const batches = await tx.batch.findMany({
+      where: { batchType: "MASTER", status: { in: ["READY", "CONSUMED"] } },
       orderBy: { id: "asc" },
     });
-    const pool = ready.filter((b) => masterGroup(b.batchNo) === body.master_group);
-    if (pool.length === 0) throw new ApiError(`No ready ${body.master_group} master batch`);
+    const pool = batches.filter((b) => masterGroup(b.batchNo) === body.master_group);
+    if (pool.length === 0) throw new ApiError(`No ${body.master_group} master batch`);
+    // What the group really has: batches with KG less what is owed on batches below zero.
     const have = pool.reduce((sum, b) => sum + Number(b.availableKg), 0);
-    if (have + 0.0005 < body.master_kg) throw new ApiError(`${body.master_group} has only ${Number(have.toFixed(3))} KG left`);
+    const belowZero = (await getSetting("master_allow_negative")).value;
+    if (!belowZero && have + 0.0005 < body.master_kg) throw new ApiError(`${body.master_group} has only ${Number(Math.max(have, 0).toFixed(3))} KG left`);
 
     const need = new Map<number, number>();
     for (const i of body.additional_items) need.set(i.material_id, (need.get(i.material_id) ?? 0) + i.kg);
@@ -225,15 +227,18 @@ export async function postFinalBatch(
       if (bal + 0.0005 < kg) throw new ApiError(`Additional material stock insufficient: ${materialId}`);
     }
 
-    // Use up the first batch, then the next, until the KG is covered.
-    const draws: { batch: (typeof pool)[number]; kg: number }[] = [];
-    let remaining = body.master_kg;
-    for (const batch of pool) {
-      if (remaining <= 0.0000001) break;
-      const take = Math.min(remaining, Number(batch.availableKg));
-      if (take > 0) draws.push({ batch, kg: Number(take.toFixed(3)) });
-      remaining -= take;
+    // Use up the first batch, then the next, until the KG is covered. A shortage goes below zero on the newest batches.
+    const plan = planMasterDraw(
+      pool.map((b) => ({ row: b, available_kg: Number(b.availableKg), total_kg: Number(b.totalKg) })),
+      body.master_kg,
+      belowZero,
+    );
+    if (plan.short > 0.0005) {
+      throw new ApiError(`${body.master_group} is short by ${Number(plan.short.toFixed(3))} KG, more than it can go below zero. Make more master batches first.`);
     }
+    const draws = plan.out.map((d) => ({ batch: d.batch.row, kg: Number(d.kg.toFixed(3)), below: Number(d.below.toFixed(3)) }));
+    if (draws.length === 0) throw new ApiError(`No ${body.master_group} master batch`);
+    const drawText = (d: (typeof draws)[number]) => `${d.batch.batchNo} (${d.kg} KG${d.below > 0 ? `, ${d.below} KG below zero` : ""})`;
 
     const b = await tx.batch.create({
       data: {
@@ -252,15 +257,16 @@ export async function postFinalBatch(
         voucherDate,
         batchId: b.id,
         consumedKg: total,
-        notes: `From ${draws.map((d) => `${d.batch.batchNo} (${d.kg} KG)`).join(", ")}`,
+        notes: `From ${draws.map(drawText).join(", ")}`,
         createdBy: user.id,
       },
     });
     for (const d of draws) {
-      const left = r4(Math.max(Number(d.batch.availableKg) - d.kg, 0));
+      // A batch below zero keeps the Ready status, so its minus KG counts in the group total.
+      const left = r4(Number(d.batch.availableKg) - d.kg);
       await tx.batch.update({
         where: { id: d.batch.id },
-        data: { availableKg: left, status: left <= 0.0005 ? "CONSUMED" : "READY" },
+        data: { availableKg: left, status: Math.abs(left) <= 0.0005 ? "CONSUMED" : "READY" },
       });
       await addLedger(tx, v.id, "BATCH", d.batch.id, md.id, { qtyOut: d.kg, unit: "KG" });
     }
@@ -271,7 +277,8 @@ export async function postFinalBatch(
     return {
       batch_no: b.batchNo,
       total_kg: total,
-      parent_batch: draws.map((d) => `${d.batch.batchNo} (${d.kg} KG)`).join(", "),
+      parent_batch: draws.map(drawText).join(", "),
+      below_zero_kg: Number(draws.reduce((s, d) => s + d.below, 0).toFixed(3)),
     };
   });
 }
@@ -681,7 +688,8 @@ export async function deleteFinalBatch(user: User, batchId: number) {
         // Give the KG back to the master batch it came from.
         const mb = await tx.batch.findUnique({ where: { id: e.itemId } });
         if (mb) {
-          await tx.batch.update({ where: { id: mb.id }, data: { availableKg: r4(Number(mb.availableKg) + out), status: "READY" } });
+          const back = r4(Number(mb.availableKg) + out);
+          await tx.batch.update({ where: { id: mb.id }, data: { availableKg: back, status: Math.abs(back) <= 0.0005 ? "CONSUMED" : "READY" } });
         }
         await addLedger(tx, voucher.id, "BATCH", e.itemId, master.id, { qtyIn: out, unit: "KG" });
       } else if (e.itemType === "RAW" && out > 0) {

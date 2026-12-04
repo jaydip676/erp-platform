@@ -5,7 +5,7 @@ import { api, ApiClientError } from "@/lib/client-api";
 import { useConfirm } from "@/components/confirm";
 
 export type Setting = { value: boolean; updated_at: string | null; updated_by: string | null };
-export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit" | "valve_plant_negative" | "raw_allow_negative";
+export type RuleKey = "packing_auto_deduction" | "pouch_allow_negative" | "extrusion_kg_limit" | "valve_plant_negative" | "raw_allow_negative" | "master_allow_negative";
 
 type Rule = {
   title: string;
@@ -119,6 +119,30 @@ export const RULES: Record<RuleKey, Rule> = {
     help: "Lets Step 2 use more valves than are in the Plant stock.",
     shortOn: "Plant stock can go below zero",
     shortOff: "Entry stops when plant stock is short",
+  },
+  master_allow_negative: {
+    title: "Master batch KG can go negative",
+    onLabel: "Allowed",
+    offLabel: "Not allowed",
+    onText: "Allowed: a Final batch can take more KG than the master batches have. The shortage goes below zero on the newest master batch first, then the one before it.",
+    offText: "Not allowed: a Final batch stops when the master batches do not have enough KG.",
+    warnWhen: true,
+    confirmOn: {
+      title: "Allow negative KG on Master batches?",
+      body: "Final batches will post even when the master group is short. The missing KG shows as minus on the newest master batch (down to minus that batch's KG), then the next one.",
+      confirm: "Allow Negative KG",
+    },
+    confirmOff: {
+      title: "Stop negative KG on Master batches?",
+      body: "Final batches will stop again when the master group is short. Batches already below zero stay negative.",
+      confirm: "Stop Negative KG",
+    },
+    tag: "Admin",
+    group: "Stock",
+    where: "Mixing · Final batch",
+    help: "Lets a Final batch be made when the master batches are short on KG.",
+    shortOn: "Master KG can go below zero",
+    shortOff: "Final batch stops when KG is short",
   },
   raw_allow_negative: {
     title: "Raw material can go negative",

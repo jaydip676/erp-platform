@@ -81,6 +81,39 @@ export function drawInOrder<T extends { available_kg: number }>(batches: T[], kg
   return { out, short: Math.max(left, 0) };
 }
 
+/**
+ * Plans how a final batch takes its master KG from one master group (batches oldest first).
+ * Batches with KG are used oldest first. With `allowBelowZero`, any KG still missing is taken below zero:
+ * newest batch first (007, then 006, then 005 …), each down to minus its own batch KG.
+ * Returns one line per batch with the KG taken and how much of it is below zero.
+ */
+export function planMasterDraw<T extends { available_kg: number; total_kg: number }>(batches: T[], kg: number, allowBelowZero: boolean) {
+  const eps = 0.0000001;
+  const taken = new Map<T, { kg: number; below: number }>();
+  let left = kg;
+  for (const b of batches) {
+    if (left <= eps) break;
+    if (b.available_kg <= 0) continue;
+    const take = Math.min(left, b.available_kg);
+    taken.set(b, { kg: take, below: 0 });
+    left -= take;
+  }
+  if (allowBelowZero) {
+    for (const b of [...batches].reverse()) {
+      if (left <= eps) break;
+      // Room below zero: the batch KG, less what it already owes.
+      const room = b.total_kg + Math.min(b.available_kg, 0);
+      const take = Math.min(left, room);
+      if (take <= eps) continue;
+      const cur = taken.get(b) ?? { kg: 0, below: 0 };
+      taken.set(b, { kg: cur.kg + take, below: cur.below + take });
+      left -= take;
+    }
+  }
+  const out = batches.filter((b) => taken.has(b)).map((batch) => ({ batch, kg: taken.get(batch)!.kg, below: taken.get(batch)!.below }));
+  return { out, short: Math.max(left, 0) };
+}
+
 /** An item needs a brand when it is a Pouch Material (Pouch Item group) or a pouch by name. */
 export function needsBrand(item: { name: string; group: string }, isPouchName: (name: string) => boolean) {
   // Nut/washer/cap, valve pin and the outer bags are used for every brand.

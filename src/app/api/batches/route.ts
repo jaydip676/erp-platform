@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     const all = params.get("all") === "1";
     const rows = await prisma.batch.findMany({
       where: {
-        ...(all ? { status: { in: ["READY", "CONSUMED"] } } : { status: "READY", availableKg: { gt: 0 } }),
+        ...(all ? { status: { in: ["READY", "CONSUMED"] } } : { status: "READY", availableKg: { not: 0 } }),
         ...(type === "MASTER" || type === "FINAL" ? { batchType: type } : {}),
       },
       include: { parentBatch: true, vouchers: { select: { voucherDate: true, notes: true }, orderBy: { id: "asc" }, take: 1 } },

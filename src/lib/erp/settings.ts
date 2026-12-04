@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 /** Every switch with its default. Stored as text in app_settings. */
-export const SETTINGS: { packing_auto_deduction: boolean; pouch_allow_negative: boolean; extrusion_kg_limit: boolean; valve_plant_negative: boolean; raw_allow_negative: boolean } = {
+export const SETTINGS: { packing_auto_deduction: boolean; pouch_allow_negative: boolean; extrusion_kg_limit: boolean; valve_plant_negative: boolean; raw_allow_negative: boolean; master_allow_negative: boolean } = {
   /** Step 4 (Packing) deducts pouches, nut/washer/cap, valve pins and bags from the packing store. */
   packing_auto_deduction: true,
   /** Step 4 may take Pouch Items below zero stock. Other packing items always need enough stock. */
@@ -12,6 +12,8 @@ export const SETTINGS: { packing_auto_deduction: boolean; pouch_allow_negative: 
   valve_plant_negative: true,
   /** Master and final batch mixing may use more raw material than is in stock. Off = mixing stops when a raw material is short. */
   raw_allow_negative: false,
+  /** A final batch may take more master batch KG than is left: the shortage goes below zero on the newest master batches. */
+  master_allow_negative: false,
 };
 export type SettingKey = keyof typeof SETTINGS;
 
