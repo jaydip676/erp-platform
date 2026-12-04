@@ -6,6 +6,8 @@ import { SkeletonRows } from "@/components/skeleton";
 import { api, ApiClientError } from "@/lib/client-api";
 import { showDate, todayISO } from "@/lib/dates";
 import { Banner } from "@/components/banner";
+import { Tabs } from "@/components/tabs";
+import { FinalCompound } from "@/app/(erp)/reports/final-compound";
 
 type Day = {
   date: string;
@@ -48,6 +50,7 @@ const COLS: { key: Key; label: string; kg?: boolean; tone?: string }[] = [
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 
 export function ReportsClient() {
+  const [tab, setTab] = useState<"daily" | "compound">("daily");
   const today = todayISO();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
@@ -83,6 +86,9 @@ export function ReportsClient() {
   }
 
   return (
+    <div className="space-y-4">
+    <Tabs tabs={[{ id: "daily", label: "Daily Production" }, { id: "compound", label: "Final Batch Compound" }]} value={tab} onChange={(t) => setTab(t as "daily" | "compound")} />
+    {tab === "compound" ? <FinalCompound /> : (
     <div className="erp-panel">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -134,6 +140,8 @@ export function ReportsClient() {
           )}
         </table>
       </div>
+    </div>
+    )}
     </div>
   );
 }
