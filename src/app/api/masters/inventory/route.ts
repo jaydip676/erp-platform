@@ -31,6 +31,7 @@ const itemSchema = z.object({
   quality: z.string().optional().default(""),
   cons_qty: z.number().min(0).default(0),
   mfg_use: z.string().optional().default(""),
+  issue_max: z.number().min(0).default(0),
   group: z.string().trim().min(1).max(80),
 });
 
@@ -66,6 +67,7 @@ function toJson(r: {
   quality: string;
   consQty: number;
   mfgUse: string;
+  issueMax: number;
   group: string;
 }) {
   return {
@@ -82,6 +84,7 @@ function toJson(r: {
     quality: r.quality,
     cons_qty: r.consQty,
     mfg_use: r.mfgUse,
+    issue_max: r.issueMax,
     group: r.group,
   };
 }
@@ -167,6 +170,7 @@ async function handlePOST(req: Request) {
           quality: body.quality,
           consQty: body.cons_qty,
           mfgUse: body.mfg_use,
+          issueMax: body.issue_max,
           ...alter,
           active: true,
         },
@@ -186,6 +190,7 @@ async function handlePOST(req: Request) {
         quality: body.quality,
         consQty: body.cons_qty,
         mfgUse: body.mfg_use,
+          issueMax: body.issue_max,
         ...alter,
       },
     });
@@ -225,6 +230,7 @@ async function handlePATCH(req: Request) {
         quality: body.quality,
         consQty: body.cons_qty,
         mfgUse: body.mfg_use,
+          issueMax: body.issue_max,
         ...alter,
       },
     });

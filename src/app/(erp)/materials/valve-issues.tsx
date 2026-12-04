@@ -12,7 +12,7 @@ import { useConfirm } from "@/components/confirm";
 import { api, ApiClientError } from "@/lib/client-api";
 import { showDate, todayISO } from "@/lib/dates";
 
-export type Valve = { id: number; name: string; unit: string; stock: number; plant?: number };
+export type Valve = { id: number; name: string; unit: string; stock: number; plant?: number; issue_max?: number };
 export type IssueLine = { item_id: number; item: string; quantity: number; unit: string };
 export type Issue = { voucher_no: string; date: string; total: number; unit: string; lines: IssueLine[]; by: string; notes: string | null };
 type Msg = { ok: boolean; text: string };
@@ -105,7 +105,9 @@ export function IssueDialog({ kind = "valve", valves, editing, onClose, onDone }
               {v && (
                 <div className="mt-1 px-1 text-xs text-[#737373]">
                   In Store {num(v.stock)} · In Plant {num(v.plant ?? 0)} {v.unit}
+                  {(v.issue_max ?? 0) > 0 && <span className="ml-2">· Max In Plant {num(v.issue_max ?? 0)}</span>}
                   {Number(r.qty) > v.stock && <span className="ml-2 font-medium text-rose-700">Store has less than this</span>}
+                  {(v.issue_max ?? 0) > 0 && (v.plant ?? 0) + (Number(r.qty) || 0) > (v.issue_max ?? 0) && <span className="ml-2 font-medium text-rose-700">Over the Plant limit</span>}
                 </div>
               )}
             </div>

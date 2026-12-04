@@ -40,7 +40,7 @@ export async function GET(req: Request) {
     const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
     return NextResponse.json(
       items
-        .map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number((balance.get(i.id) ?? 0).toFixed(4)), is_valve: valveIds.has(i.id), plantable: valveIds.has(i.id) || group === "Pouch Item", plant: Number((plant.get(i.id) ?? 0).toFixed(4)) }))
+        .map((i) => ({ id: i.id, code: i.code, name: i.name, unit: i.unit, stock: Number((balance.get(i.id) ?? 0).toFixed(4)), is_valve: valveIds.has(i.id), plantable: valveIds.has(i.id) || group === "Pouch Item", plant: Number((plant.get(i.id) ?? 0).toFixed(4)), issue_max: i.issueMax }))
         .sort((a, b) => natural(a.code, b.code)),
     );
   } catch (e) {

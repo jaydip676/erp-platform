@@ -12,6 +12,7 @@ import { useSubmit } from "@/lib/use-submit";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiClientError } from "@/lib/client-api";
 import { INVENTORY_UNITS } from "@/lib/erp/units";
+import { STORE_GROUPS } from "@/lib/erp/codes";
 
 type Row = {
   id: number;
@@ -27,6 +28,7 @@ type Row = {
   quality: string;
   cons_qty: number;
   mfg_use: string;
+  issue_max: number;
   group: string;
 };
 
@@ -43,6 +45,7 @@ const EMPTY = {
   quality: "",
   cons_qty: 0,
   mfg_use: "",
+  issue_max: 0,
   group: "Raw Material",
 };
 
@@ -130,6 +133,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
         quality: r.quality || "",
         cons_qty: r.cons_qty || 0,
         mfg_use: r.mfg_use || "",
+        issue_max: r.issue_max || 0,
         group: r.group,
       });
       setMsg("");
@@ -159,6 +163,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
       return;
     }
     const finished = form.group.trim().toLowerCase() === "finished goods";
+    const plantGroup = STORE_GROUPS.includes(form.group.trim());
     const payload = {
       name: form.name,
       unit: form.unit,
@@ -171,6 +176,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
       quality: form.quality,
       cons_qty: Number(form.cons_qty) || 0,
       mfg_use: form.mfg_use,
+      issue_max: plantGroup ? Number(form.issue_max) || 0 : 0,
       group: form.group.trim(),
     };
     try {
@@ -189,6 +195,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
   }
 
   const finishedGood = form.group.trim().toLowerCase() === "finished goods";
+  const showMax = STORE_GROUPS.includes(form.group.trim());
 
   const formBody = (
     <>
@@ -214,6 +221,11 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
             {INVENTORY_UNITS.map((u) => <option key={u}>{u}</option>)}
           </Select>
         </Field>
+        {showMax && (
+          <Field label="Max In Plant (0 = No Limit)">
+            <input className="erp-input mt-0" type="number" inputMode="numeric" min={0} step="1" placeholder="0" value={form.issue_max} onChange={(e) => setForm({ ...form, issue_max: Number(e.target.value) })} />
+          </Field>
+        )}
       </div>
 
       {finishedGood && (
@@ -320,6 +332,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="rounded-md bg-[#f4f4f5] px-2 py-0.5 font-medium text-[#404040]">{r.unit}</span>
                   {alterLabel(r) && alterLabel(r) !== "—" && <span className="rounded-md bg-[#f4f4f5] px-2 py-0.5 text-[#525252]">{alterLabel(r)}</span>}
+                  {STORE_GROUPS.includes(r.group) && r.issue_max > 0 && <span className="rounded-md bg-[#f4f4f5] px-2 py-0.5 text-[#525252]">Max In Plant {r.issue_max.toLocaleString("en-IN")}</span>}
                   <span className="text-[#737373]">{r.group}</span>
                 </div>
               </div>
@@ -343,14 +356,14 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
         <table className="erp-table max-lg:!hidden">
           <thead>
             <tr>
-              {["Material Code", "Material Name", "Unit", "Alter Unit", "Group", ""].map((h) => <th key={h || "edit"} data-sort={h === "Material Name" ? "asc" : undefined}>{h}</th>)}
+              {["Material Code", "Material Name", "Unit", "Alter Unit", "Max In Plant", "Group", ""].map((h) => <th key={h || "edit"} data-sort={h === "Material Name" ? "asc" : undefined}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
             {!ready && <SkeletonRows rows={8} cols={6} />}
             {ready && shown.length === 0 && (
               <tr>
-                <td colSpan={6} className="text-[#737373]">
+                <td colSpan={7} className="text-[#737373]">
                   {words.length ? `No items match "${query.trim()}".` : "No items in this group."}
                 </td>
               </tr>
@@ -361,6 +374,7 @@ export function InventoryClient({ isAdmin, canAdd = isAdmin, canDelete = isAdmin
                 <td>{r.name}</td>
                 <td data-label="Unit">{r.unit}</td>
                 <td data-label="Alter Unit">{alterLabel(r)}</td>
+                <td data-label="Max In Plant" className="tabular-nums">{STORE_GROUPS.includes(r.group) ? (r.issue_max > 0 ? r.issue_max.toLocaleString("en-IN") : "No Limit") : "–"}</td>
                 <td className="erp-stack-full" data-label="Group">{r.group}</td>
                 <td className="erp-stack-full">
                   {(isAdmin || canDelete) && (

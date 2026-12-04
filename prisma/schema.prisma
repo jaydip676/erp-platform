@@ -112,6 +112,8 @@ model InventoryItem {
   quality String  @default("") @db.VarChar(40)
   consQty Float   @default(0) @map("cons_qty")
   mfgUse  String  @default("") @map("mfg_use") @db.VarChar(20)
+  /// Store and Pouch items: the most PCS the Plant may hold of this item. 0 = no limit.
+  issueMax Float  @default(0) @map("issue_max")
   group   String  @db.VarChar(80)
   packings PackingConsumption[]
   active  Boolean @default(true)

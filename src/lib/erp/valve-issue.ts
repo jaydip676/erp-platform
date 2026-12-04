@@ -55,6 +55,15 @@ export async function postValveIssue(user: User, body: z.input<typeof issueSchem
     for (const l of lines) {
       const have = await storeItemBalance(tx, l.valve.id, store.id);
       if (have + 0.0001 < l.qty) throw new ApiError(`Only ${Number(have.toFixed(3))} ${l.unit} of ${l.valve.name} are in the Store.`);
+      // Max In Plant on the item (0 = no limit): the Plant may not hold more than that after this issue.
+      const max = l.valve.issueMax;
+      if (max > 0) {
+        const inPlant = await storeItemBalance(tx, l.valve.id, plant.id);
+        if (inPlant + l.qty > max + 0.0001) {
+          const room = Math.max(0, Math.floor(max - inPlant + 0.0001));
+          throw new ApiError(`${l.valve.name} can have at most ${Number(max.toFixed(3))} ${l.unit} in the Plant and it has ${Number(inPlant.toFixed(3))}. You can issue up to ${room} ${l.unit}.`);
+        }
+      }
     }
     const v = await tx.voucher.create({
       data: {
